@@ -1,0 +1,7 @@
+# Not part of the public repo.
+spec-repo/
+STATUS.md
+research-2026-12-05.md
+.DS_Store
+node_modules/
+*.log

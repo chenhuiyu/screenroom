@@ -1,0 +1,116 @@
+# ScreenRoom evals — does the rubric actually separate candidates?
+
+Reproducible, offline, no LLM calls: `node evals/run-evals.mjs` screens the
+three fictional personas in `evals/personas.json` through the real screen
+flow — `App.startScreen`, five `App.submitAnswer` calls (question order,
+version checks, `done` + `readyToScore`), the recorded answers scored with
+`scoring.js` `buildSummaryFromAnswers` fed the persona's human draft scores,
+then saved through `App.saveScreenSummary` (the LLM path) and read back with
+`App.getScreenSummary` — and writes scored summaries to
+`evals/results.json`. The original `data.js` `computeSummary` calibration
+check runs alongside, so a flow/calibration disagreement would show up.
+Last run: **2026-12-05, 3/3 calibration OK, 3/3 full-flow OK**.
+
+| Persona | Who (fictional) | Overall | Full-flow overall | Recommendation | Technical | Problem-solving | Communication | Motivation |
+|---|---|---|---|---|---|---|---|---|
+| Maya Rao | Strong — ships, measures, owns trade-offs | 5.0/5 | 4.8/5 | **Strong yes** | 5.0 | 4.7 | 4.5 | 5.0 |
+| Jordan Lee | Average — correct but generic, few numbers | 3.0/5 | 3.0/5 | **Yes** | 3.0 | 3.0 | 3.0 | 3.0 |
+| Sam Patel | Weak — vague, dodges, no specifics | 1.5/5 | 1.4/5 | **No** | 1.3 | 1.7 | 1.5 | 1.0 |
+
+"Overall" is the `computeSummary` calibration (dimension scores rounded to
+whole numbers first, as the LLM path receives them); "Full-flow overall" is
+the same answers scored through `scoring.js` with one-decimal dimension
+means. The two differ only by rounding (Maya 5.0 vs 4.8, Sam 1.5 vs 1.4);
+every verdict matches its expected recommendation in both paths, and the
+saved summary read back matches too. That rounding gap is not a bug — it is
+the documented difference between integer LLM scores and decimal draft
+means — but a human reviewer comparing the two numbers should expect it.
+
+## Demo flow — run 2026-12-05
+
+The full `DEMO_SCRIPT.md` path, driven end to end in Node with a scripted
+model (no browser, no live key): 19/19 checks passed, plus the peer leg
+checked against both sites actually served. `tests/demo-flow.test.mjs`
+covers the same steps as automated tests.
+
+| Step | What was checked | Result |
+|---|---|---|
+| Role Q&A | Front agent reads `get_screenroom_state`; answer grounded in the JD, rubric and 5 questions | PASS |
+| Start screen | `start_screen` returns question 1 for Alex Chen / Applied AI Engineer | PASS |
+| Five answers | All five recorded verbatim (no paraphrase), in order, `done` + `readyToScore` on the fifth | PASS |
+| Rubric summary | Scores 5/4/5/5 → overall 4.8, **Strong yes** (≥ 4.0); per-dimension scores + 2 next-step questions | PASS |
+| Read-back | `get_screen_summary` returns the scored summary (Strong yes, 4.8) | PASS |
+| Booking dialog | Dialog shows the real call (candidate, role, 2026-12-07 10:00 SGT) before anything changes | PASS |
+| Book | Dialog confirm books; stored with reference `BK-…`, slot leaves the free list | PASS |
+| Refusals | Stale `expectedVersion` refused, nothing changes; double-booking the same slot refused | PASS |
+| Peer request | "What rooms are free Dec 18-20 for 1 guest, and what do they cost?" — 65 chars (≤ 140 the card shows), dates + headcount only, no names/emails/phones/booking codes | PASS |
+| Peer wiring | Manifest `allowed_peers` is exactly `http://127.0.0.1:8080`, `peer_policy` closed; hocon names the partner tool + "Tidewhistle Guesthouse" label | PASS |
+| Consent card | Card gets focus while waiting; visitor's "allow" comes back as given | PASS |
+| Peer live check | Both sites served locally (`serve_site.mjs`: ScreenRoom :8081, Tidewhistle :8080); `check_partner.mjs http://127.0.0.1:8080/tidewhistle_guesthouse --origin http://localhost:8081` exits 0 — "OK: … can be called from http://localhost:8081". Tidewhistle's bridge shares 4 reads: `get_guesthouse_state`, `get_house_policies`, `search_rooms`, `quote_stay`. Servers stopped afterwards. | PASS |
+
+### Live Gemini check — 2026-12-05
+
+One call through the runtime's own `LlmClient` (Google OpenAI-compatible
+endpoint, key read from the FirstCall `.env` at runtime only, never printed
+or stored): **success, 1,493 ms, response model `gemini-3.5-flash-lite`**,
+`finish=stop`, one mock screen question answered in a sentence. Model must
+stay `gemini-3.5-flash-lite` — `gemini-3.8-flash` 503'd and
+`gemini-2.5-flash-lite` 404'd on the earlier check (see `LLM_SETUP.md`).
+Latency is far better than the ~21 s seen on the first live check the same
+day; no 503 this time.
+
+### Not verified without a real browser
+
+- The actual cross-site model call — ScreenRoom's front agent calling the
+  Tidewhistle network in the visitor's browser after the visitor allows the
+  consent card — cannot run in Node. What Node proves is everything around
+  it: the consent card, the closed peer policy, the request contents, and
+  `check_partner.mjs` confirming the guesthouse answers from ScreenRoom's
+  origin. The live leg still needs one browser run before the demo is
+  recorded.
+- The page's own booking form, tracker rendering and dashboard are covered
+  only through `App` methods and the stub document here; visual layout
+  needs a browser look.
+
+## Calibration note — what separates Strong yes from No
+
+It is not vocabulary. The strong persona names a **number and a trade-off in
+every answer** (recall@10 +8pts, p95 latency 180→420ms, a 250ms budget, a
+2-point golden-set gate) and says what she would change next time. The weak
+persona has no numbers, no mechanism, and no second example when pushed —
+"I would use AI to search", "test it and see if it feels better". The average
+persona is correct on every question but generic: right approach, no
+measurement, no failure mode. That is exactly the 5 / 3 / 1 split the rubric
+is written to produce — and the evals prove the code produces it, instead of
+every candidate collapsing to a mushy 3.0.
+
+The personas and their per-answer draft scores are copied from the FirstCall
+project (`~/workspace/twilio-voice-hackathon/firstcall/data/personas.json`);
+the scoring math here mirrors its `build_summary`: per-dimension means of the
+draft scores, overall = mean of the four dimensions, Strong yes ≥ 4.0,
+Yes ≥ 3.0, otherwise No. The live site scores per dimension directly (the
+scorer agent), with the same thresholds in `data.js` `computeSummary()`.
+
+## Bugs found in this run
+
+None in the site code. The evals and the demo flow all pass; the only
+numerical difference found (calibration overall vs full-flow overall, e.g.
+Maya 5.0 vs 4.8) is the documented integer-vs-decimal rounding above, with
+identical verdicts. No site files were changed to make anything pass.
+
+## Automated checks that also run
+
+- `node --test "tests/*.test.mjs"` — 44 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 5 harness files; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
+- `node ../spec-repo/skills/agentify-website/scripts/build_network.mjs screenroom.hocon --manifest agent-manifest.json --check`
+  — HOCON → network JSON, validation, and the conformance checks (manifest
+  match, partner URLs, bridge placement).
+
+## Limits (honest)
+
+- The personas are hand-scored: the eval checks that the **scoring pipeline**
+  separates known-good from known-bad answers, not that the LLM scores real
+  candidates correctly. Live scoring quality still needs a human-reviewed
+  sample of real screens.
+- Three personas is a smoke test, not a benchmark. Before trusting the screen
+  for real hiring decisions, run it on 10–20 past screens with known outcomes
+  and check the recommendation matches the human call.

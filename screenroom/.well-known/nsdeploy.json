@@ -1,0 +1,18 @@
+{
+  "exports": [
+    {
+      "aliases": [
+        "screenroom",
+        "screenroom_coordinator"
+      ],
+      "front_man": "screenroom_coordinator",
+      "network": "screenroom",
+      "url": "screenroom"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  },
+  "protocol": "nsdeploy-link/v1"
+}

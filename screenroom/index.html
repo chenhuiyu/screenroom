@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="ScreenRoom: a first-round interview site where an in-browser agent network runs structured screens, scores them against a rubric, and books slots.">
+    <title>ScreenRoom · First-round screens, run by an agent</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="assistant.css">
+    <script type="module" src="script.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#">Screen<span>Room</span></a>
+      <nav aria-label="Main navigation"><a href="#roles">Roles</a><a href="#screen">Your screen</a><a href="#book">Book a slot</a><a href="#dashboard">Results</a><a href="#assistant">Ask the assistant</a></nav>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="welcome">
+        <p class="eyebrow">Meridian Labs · Demo hiring site</p>
+        <h1 id="welcome">First-round screens,<br>run by an agent.</h1>
+        <p class="lede">Five structured questions. A rubric-scored summary. No scheduling ping-pong, no recruiter hours burned on screens that go nowhere.</p>
+        <p id="demo-note" class="demo-note">Demo site — Meridian Labs is fictional, every role and candidate here is mock data, and nothing is a real job application. Screens run entirely in your browser.</p>
+        <div class="hero-stats">
+          <div><strong>5</strong><span>questions per screen</span></div>
+          <div><strong>8 min</strong><span>time budget</span></div>
+          <div><strong>4</strong><span>rubric dimensions</span></div>
+        </div>
+      </section>
+
+      <section id="how" aria-labelledby="how-heading">
+        <h2 id="how-heading">How it works</h2>
+        <p id="how-note">Pick a role, start a screen, and answer five questions in the chat below. The screener asks one question at a time, with at most one follow-up each. When the fifth answer is in, the scorer grades all four rubric dimensions and saves a summary for the hiring manager. Booking a slot takes one confirmed click.</p>
+        <ol class="steps">
+          <li><strong>1 · Ask</strong><span>What does the role involve? What does the screen check?</span></li>
+          <li><strong>2 · Screen</strong><span>Five questions, eight minutes, in the browser.</span></li>
+          <li><strong>3 · Score</strong><span>Strong yes, Yes or No — with reasons, not vibes.</span></li>
+        </ol>
+      </section>
+
+      <section id="roles" aria-labelledby="roles-heading">
+        <h2 id="roles-heading">Open roles</h2>
+        <p id="roles-note">Two roles are open at Meridian Labs in Singapore (hybrid). Each screen is tailored to its role: the questions are the same, the rubric is the same, and the bar is what the role actually needs.</p>
+        <div id="roles-list" class="roles-list"></div>
+        <noscript>Please enable JavaScript to view the roles and run a screen.</noscript>
+      </section>
+
+      <section id="screen" aria-labelledby="screen-heading">
+        <h2 id="screen-heading">Your screen</h2>
+        <div id="screen-tracker"></div>
+        <p id="screen-status" class="muted" role="status"></p>
+        <button id="abandon-screen" type="button" class="btn-ghost" hidden>Discard current screen</button>
+      </section>
+
+      <section id="book" aria-labelledby="book-heading">
+        <h2 id="book-heading">Book a screen slot</h2>
+        <p id="process-note">Slots run on weekdays at 10:00, 14:00 and 16:00 Singapore time. Booking takes the slot; a booked slot cannot be changed on this site. If the candidate flies in for an onsite, ask the assistant about stays — it can ask our partner guesthouse what it offers.</p>
+        <form id="booking-form">
+          <label for="booking-name">Candidate name</label>
+          <input id="booking-name" name="candidateName" autocomplete="name" required maxlength="80" placeholder="e.g. Alex Chen">
+          <label for="booking-role">Role</label>
+          <select id="booking-role" name="roleId"></select>
+          <label for="slot-select">Slot</label>
+          <select id="slot-select" name="slotId"></select>
+          <p id="slot-empty" class="muted" hidden>No free slots right now. Check back later, or ask the assistant about other times.</p>
+          <button id="book-button" type="submit" class="btn-primary">Book this slot</button>
+        </form>
+        <p id="booking-status" role="status"></p>
+      </section>
+
+      <section id="dashboard" aria-labelledby="dashboard-heading">
+        <h2 id="dashboard-heading">Results for the hiring team</h2>
+        <p class="muted">Scored summaries and bookings from this browser. Nothing leaves the page.</p>
+        <div id="screens-list"></div>
+        <button id="reset-demo" type="button" class="btn-ghost">Reset demo data</button>
+      </section>
+
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask ScreenRoom</h2>
+        <p>Ask about the roles, start a screen, get a scored summary, or book a slot. The assistant runs in your browser and answers from this site's data. It can also ask Tidewhistle Guesthouse what rooms it offers for a candidate flying in.</p>
+        <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+        <p class="assistant-note">No key yet? Add one in AI model settings below — without a key the assistant can't answer, but the roles, booking form and results above still work. If Gemini answers with a 503 (model overloaded) or a 404 (model not found), change the model in AI model settings to gemini-3.5-flash-lite and try again.</p>
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-tools">
+            <div data-ns-slot="agents"></div>
+            <details class="assistant-settings">
+              <summary>⚙ AI model settings</summary>
+              <div data-ns-slot="settings"></div>
+            </details>
+          </div>
+          <div data-ns-slot="chat"></div>
+        </div>
+      </section>
+
+      <section id="visit" aria-labelledby="visit-heading">
+        <h2 id="visit-heading">Visiting for an onsite?</h2>
+        <p id="partner-note">Flying in for an onsite interview? We recommend our neighbors at
+          <a href="http://127.0.0.1:8080/">Tidewhistle Guesthouse</a> in Marrow Point for rooms.
+          Please book with them directly, as we can't book rooms for you.</p>
+        <p class="muted">If the assistant can't reach the guesthouse, use the link above to contact them directly.</p>
+        <p id="privacy-note">Privacy: screens and bookings stay in this browser (local storage). The assistant sends your messages and the page data it reads to the LLM provider you pick — never your key, which stays in your browser.</p>
+      </section>
+    </main>
+    <footer>ScreenRoom · A demo for the Open Agentic Web · Meridian Labs is fictional · No real hiring happens here</footer>
+  </body>
+</html>

@@ -1,0 +1,245 @@
+[
+  {
+    "persona": "Maya Rao (fictional)",
+    "who": "Strong — ships, measures, owns trade-offs",
+    "overallScore": 5,
+    "recommendation": "Strong yes",
+    "expectedRecommendation": "Strong yes",
+    "dimensionScores": {
+      "technical_depth": {
+        "name": "Technical depth",
+        "score": 5,
+        "n_answers": 3
+      },
+      "problem_solving": {
+        "name": "Problem-solving / follow-up quality",
+        "score": 4.7,
+        "n_answers": 3
+      },
+      "communication": {
+        "name": "Communication clarity",
+        "score": 4.5,
+        "n_answers": 2
+      },
+      "motivation_fit": {
+        "name": "Motivation / role fit",
+        "score": 5,
+        "n_answers": 1
+      }
+    },
+    "strengths": [
+      "Technical depth",
+      "Problem-solving / follow-up quality",
+      "Communication clarity",
+      "Motivation / role fit"
+    ],
+    "risks": [
+      "No dimension scored below 3; no major risk flagged in this screen."
+    ],
+    "nextStepQuestions": [
+      {
+        "dimension": "technical_depth",
+        "question": "Ask them to whiteboard the retrieval stack of their last project, including the numbers they measured."
+      },
+      {
+        "dimension": "problem_solving",
+        "question": "Give them a live incident (e.g. p95 doubled after a deploy) and watch how they narrow it down."
+      }
+    ],
+    "screenId": "SCR-MX9BG8G4",
+    "steps": [
+      "start ok (question 1)",
+      "5 answers recorded, done + readyToScore",
+      "answers stored verbatim, in question order",
+      "flow score: overall 4.8, Strong yes",
+      "saved + read back: overall 5, Strong yes"
+    ],
+    "flowOverallScore": 4.8,
+    "flowRecommendation": "Strong yes",
+    "flowDimensionScores": {
+      "technical_depth": {
+        "name": "Technical depth",
+        "score": 5,
+        "n_answers": 3
+      },
+      "problem_solving": {
+        "name": "Problem-solving / follow-up quality",
+        "score": 4.7,
+        "n_answers": 3
+      },
+      "communication": {
+        "name": "Communication clarity",
+        "score": 4.5,
+        "n_answers": 2
+      },
+      "motivation_fit": {
+        "name": "Motivation / role fit",
+        "score": 5,
+        "n_answers": 1
+      }
+    },
+    "savedOverallScore": 5,
+    "savedRecommendation": "Strong yes"
+  },
+  {
+    "persona": "Jordan Lee (fictional)",
+    "who": "Average — correct but generic, few numbers",
+    "overallScore": 3,
+    "recommendation": "Yes",
+    "expectedRecommendation": "Yes",
+    "dimensionScores": {
+      "technical_depth": {
+        "name": "Technical depth",
+        "score": 3,
+        "n_answers": 3
+      },
+      "problem_solving": {
+        "name": "Problem-solving / follow-up quality",
+        "score": 3,
+        "n_answers": 3
+      },
+      "communication": {
+        "name": "Communication clarity",
+        "score": 3,
+        "n_answers": 2
+      },
+      "motivation_fit": {
+        "name": "Motivation / role fit",
+        "score": 3,
+        "n_answers": 1
+      }
+    },
+    "strengths": [
+      "No dimension scored 4 or above; see transcripts for detail."
+    ],
+    "risks": [
+      "No dimension scored below 3; no major risk flagged in this screen."
+    ],
+    "nextStepQuestions": [
+      {
+        "dimension": "technical_depth",
+        "question": "Ask them to whiteboard the retrieval stack of their last project, including the numbers they measured."
+      },
+      {
+        "dimension": "problem_solving",
+        "question": "Give them a live incident (e.g. p95 doubled after a deploy) and watch how they narrow it down."
+      }
+    ],
+    "screenId": "SCR-MX9BG8GQ",
+    "steps": [
+      "start ok (question 1)",
+      "5 answers recorded, done + readyToScore",
+      "answers stored verbatim, in question order",
+      "flow score: overall 3, Yes",
+      "saved + read back: overall 3, Yes"
+    ],
+    "flowOverallScore": 3,
+    "flowRecommendation": "Yes",
+    "flowDimensionScores": {
+      "technical_depth": {
+        "name": "Technical depth",
+        "score": 3,
+        "n_answers": 3
+      },
+      "problem_solving": {
+        "name": "Problem-solving / follow-up quality",
+        "score": 3,
+        "n_answers": 3
+      },
+      "communication": {
+        "name": "Communication clarity",
+        "score": 3,
+        "n_answers": 2
+      },
+      "motivation_fit": {
+        "name": "Motivation / role fit",
+        "score": 3,
+        "n_answers": 1
+      }
+    },
+    "savedOverallScore": 3,
+    "savedRecommendation": "Yes"
+  },
+  {
+    "persona": "Sam Patel (fictional)",
+    "who": "Weak — vague, dodges follow-ups, no specifics",
+    "overallScore": 1.5,
+    "recommendation": "No",
+    "expectedRecommendation": "No",
+    "dimensionScores": {
+      "technical_depth": {
+        "name": "Technical depth",
+        "score": 1.3,
+        "n_answers": 3
+      },
+      "problem_solving": {
+        "name": "Problem-solving / follow-up quality",
+        "score": 1.7,
+        "n_answers": 3
+      },
+      "communication": {
+        "name": "Communication clarity",
+        "score": 1.5,
+        "n_answers": 2
+      },
+      "motivation_fit": {
+        "name": "Motivation / role fit",
+        "score": 1,
+        "n_answers": 1
+      }
+    },
+    "strengths": [
+      "No dimension scored 4 or above; see transcripts for detail."
+    ],
+    "risks": [
+      "Technical depth",
+      "Problem-solving / follow-up quality",
+      "Communication clarity",
+      "Motivation / role fit"
+    ],
+    "nextStepQuestions": [
+      {
+        "dimension": "technical_depth",
+        "question": "Ask them to whiteboard the retrieval stack of their last project, including the numbers they measured."
+      },
+      {
+        "dimension": "motivation_fit",
+        "question": "Ask what part of this role they would find boring, and how they would handle that quarter."
+      }
+    ],
+    "screenId": "SCR-MX9BG8GR",
+    "steps": [
+      "start ok (question 1)",
+      "5 answers recorded, done + readyToScore",
+      "answers stored verbatim, in question order",
+      "flow score: overall 1.4, No",
+      "saved + read back: overall 1.5, No"
+    ],
+    "flowOverallScore": 1.4,
+    "flowRecommendation": "No",
+    "flowDimensionScores": {
+      "technical_depth": {
+        "name": "Technical depth",
+        "score": 1.3,
+        "n_answers": 3
+      },
+      "problem_solving": {
+        "name": "Problem-solving / follow-up quality",
+        "score": 1.7,
+        "n_answers": 3
+      },
+      "communication": {
+        "name": "Communication clarity",
+        "score": 1.5,
+        "n_answers": 2
+      },
+      "motivation_fit": {
+        "name": "Motivation / role fit",
+        "score": 1,
+        "n_answers": 1
+      }
+    },
+    "savedOverallScore": 1.5,
+    "savedRecommendation": "No"
+  }
+]
