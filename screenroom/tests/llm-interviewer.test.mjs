@@ -333,6 +333,45 @@ test("scoreScreen: LLM failure on one answer falls back to heuristic for that an
   assert.equal(app.getScreenSummary({ candidateName: "Test Candidate" }).ok, true);
 });
 
+test("scoreScreen: partial perAnswerScores — missing answers are scored fresh", async () => {
+  const app = freshApp();
+  const screen = startFiveAnswerScreen(app);
+  const events = [];
+  // A stub that scores 1 everywhere: it must only ever be called for the
+  // one answer with no per-question score (q5_motivation).
+  const client = stubClient((messages) => {
+    const text = userText(messages);
+    const answerMatch = text.match(/Candidate's answer:\n"([\s\S]*?)"\n/);
+    const answer = answerMatch ? answerMatch[1] : "";
+    const dims = [...text.matchAll(/^- (\w+) \(/gm)].map((m) => m[1]);
+    return { content: JSON.stringify({
+      scores: Object.fromEntries(dims.map((d) => [d, 1])),
+      evidence: Object.fromEntries(dims.map((d) => [d, answer.slice(0, 25)])),
+      justifications: Object.fromEntries(dims.map((d) => [d, "Scored 1/5."])),
+    }) };
+  });
+  const interviewer = createInterviewer({ client, setup: { model: "alibaba/qwen3.8-flash" } });
+  // Reused per-question scores for four answers (evidence quoted from the
+  // recorded answers, as scoreAnswer returns); q5_motivation is missing.
+  const perAnswerScores = {
+    q1_build_0_to_1: { scores: { technical_depth: 5, communication: 5 }, evidence: { technical_depth: "cut p95 from 4.2s to 1.1s", communication: "we chose a smaller model with retrieval" }, justifications: { technical_depth: "Precise.", communication: "Clear." } },
+    q2_retrieval: { scores: { technical_depth: 5, problem_solving: 5 }, evidence: { technical_depth: "embeddings for recall", problem_solving: "recall@10 at 0.91" }, justifications: { technical_depth: "Precise.", problem_solving: "Measured." } },
+    q3_evals: { scores: { technical_depth: 5, problem_solving: 5 }, evidence: { technical_depth: "held-out eval set of 500 cases", problem_solving: "accuracy improves by at least 2 points" }, justifications: { technical_depth: "Gated.", problem_solving: "Gated." } },
+    q4_production: { scores: { problem_solving: 5, communication: 5 }, evidence: { problem_solving: "traced it to a stale embedding cache", communication: "rolled back, and added a monitor" }, justifications: { problem_solving: "Traced.", communication: "Clear." } },
+  };
+  const summary = await interviewer.scoreScreen({ app, screen, perAnswerScores, onActivity: (kind, label, detail) => events.push({ kind, label, detail }) });
+  assert.equal(client.calls.length, 1, "only the answer with no per-question score is scored fresh");
+  assert.ok(userText(client.calls[0].messages).includes("why this role"), "the fresh call is q5_motivation");
+  assert.equal(summary.dimensionScores.technical_depth.score, 5);
+  assert.equal(summary.dimensionScores.problem_solving.score, 5);
+  assert.equal(summary.dimensionScores.communication.score, 5);
+  assert.equal(summary.dimensionScores.motivation_fit.score, 1, "q5 has no reused score, so the fresh 1 stands");
+  assert.equal(summary.overallScore, 4);
+  assert.equal(summary.recommendation, "Strong yes");
+  assert.match(summary.justifications.technical_depth, /cut p95 from 4\.2s to 1\.1s/, "reused evidence is quoted in the justifications");
+  assert.ok(events.some((e) => e.kind === "note" && e.label.includes("Reused q1_build_0_to_1 per-question LLM score")));
+});
+
 // ---- demo-mode LLM path ----------------------------------------------------
 
 const DEMO_PERSONA = {
@@ -403,4 +442,57 @@ test("demo mode with llm: verdict comes from LLM scores, follow-up is annotated,
   );
   assert.equal(summary.answers.length, 5);
   assert.equal(app.currentScreen(), null);
+});
+
+/**
+ * Stub client that scores 5 on the first five scoring calls and 2 on any
+ * repeat — a second independent sample, the way a real model drifts. If the
+ * final verdict re-scored instead of reusing the per-question scores, the
+ * verdict would drop; with reuse it must stay 5 / Strong yes.
+ */
+function driftingStubClient() {
+  let scoringCalls = 0;
+  return {
+    calls: [],
+    scoringCalls: () => scoringCalls,
+    async chat({ model, messages }) {
+      this.calls.push({ model, messages });
+      const text = userText(messages);
+      if (text.includes("too thin to judge")) {
+        return { content: JSON.stringify({ needed: false, followUp: null, reason: "Specific enough to score." }) };
+      }
+      if (text.includes("Score this answer against ONLY")) {
+        scoringCalls += 1;
+        const score = scoringCalls <= 5 ? 5 : 2;
+        const answerMatch = text.match(/Candidate's answer:\n"([\s\S]*?)"\n/);
+        const answer = answerMatch ? answerMatch[1] : "";
+        const dims = [...text.matchAll(/^- (\w+) \(/gm)].map((m) => m[1]);
+        return { content: JSON.stringify({
+          scores: Object.fromEntries(dims.map((d) => [d, score])),
+          evidence: Object.fromEntries(dims.map((d) => [d, answer.slice(0, 25)])),
+          justifications: Object.fromEntries(dims.map((d) => [d, `Scored ${score}/5.`])),
+        }) };
+      }
+      throw new Error("drifting stub: unexpected prompt");
+    },
+  };
+}
+
+test("demo mode with llm: final verdict reuses per-question scores — a second sample cannot contradict them", async () => {
+  const app = freshApp();
+  const events = [];
+  const client = driftingStubClient();
+  const llm = createInterviewer({ client, setup: { model: "alibaba/qwen3.8-flash", baseUrl: OTARI_ROUTER, providerLabel: "Otari" } });
+  const summary = await runDemoScreen(app, DEMO_PERSONA, {
+    llm,
+    onActivity: (kind, label, detail) => events.push({ kind, label, detail }),
+  });
+  assert.equal(summary.ok, undefined);
+  assert.equal(client.scoringCalls(), 5, "scoreScreen must not re-score: exactly 5 scoring calls for 5 answers");
+  assert.equal(summary.overallScore, 5, "the final verdict uses the per-question 5s, not the second-sample 2s");
+  assert.equal(summary.recommendation, "Strong yes");
+  assert.ok(events.some((e) => e.kind === "note" && e.label.includes("Reused q3_evals per-question LLM score")), "reuse is logged as an explicit step");
+  // Fresh scoreScreen calls are labelled "Scoring <question-id> with …";
+  // the per-question pass labels its calls "Scoring Q<n> with …".
+  assert.equal(events.filter((e) => e.kind === "llm-call" && /^Scoring q\d/.test(e.label)).length, 0, "no fresh scoring calls in the final pass");
 });

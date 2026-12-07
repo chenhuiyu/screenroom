@@ -11,6 +11,16 @@
 // App.getScreenSummary. The original computeSummary calibration check is kept
 // alongside, so a flow/calibration disagreement would show up.
 //
+// The same three personas then run a second time through the LLM path:
+// runDemoScreen with the stub interviewer from fair-llm-stub.mjs (a
+// deterministic simulation of a fair rubric-faithful read — it scores only
+// from the answer text, never from score_draft). That run asserts the
+// per-question LLM scores shown during the run are the scores the final
+// verdict is built from (no silent re-score: exactly 5 scoring calls for a
+// 5-answer screen), and that the LLM verdict matches the expected
+// recommendation. It cannot prove a real model scores the same way; the
+// live check with a real key in a real browser is still needed for that.
+//
 // Scoring math (same as FirstCall's build_summary): each answer carries a human
 // draft score (1-5); each rubric dimension takes the mean of the draft scores
 // of the answers mapped to it; the overall is the mean of the four dimensions;
@@ -58,6 +68,9 @@ globalThis.localStorage = makeStorage();
 globalThis.sessionStorage = makeStorage();
 
 const { App } = await import("../script.js");
+const { createInterviewer } = await import("../llm-interviewer.js");
+const { createFairLlmStubClient } = await import("./fair-llm-stub.mjs");
+const { runDemoScreen } = await import("../demo-mode.js");
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const personas = JSON.parse(readFileSync(join(dir, "personas.json"), "utf8")).personas;
@@ -160,11 +173,81 @@ function runPersonaFlow(persona) {
   };
 }
 
-const results = personas.map((persona) => {
+// ---- LLM path (stubbed fair-rubric LLM) -----------------------------------
+// Same persona through runDemoScreen with the stub interviewer: the
+// per-question LLM scores shown during the run must be the scores the final
+// verdict is built from (no silent re-score), and the verdict must match the
+// expected recommendation. Expected follow-up counts under the fair read:
+// Maya 0, Jordan 0 (the rewritten answers name approach + trade-off), Sam 5
+// (every answer too thin to judge).
+const EXPECTED_LLM_FOLLOWUPS = { "persona-strong": 0, "persona-average": 0, "persona-weak": 5 };
+const PER_DIM_ANSWER_COUNT = { technical_depth: 3, problem_solving: 3, communication: 2, motivation_fit: 1 };
+
+async function runPersonaLlmPath(persona) {
+  const app = new App();
+  app.resetDemo();
+  const client = createFairLlmStubClient();
+  const interviewer = createInterviewer({
+    client,
+    setup: { model: "fair-rubric-stub", baseUrl: "", providerLabel: "fair-rubric-stub" },
+  });
+  const steps = [];
+  const summary = await runDemoScreen(app, persona, {
+    llm: interviewer,
+    onStep: (step) => { steps.push(step); },
+  });
+  if (!summary || summary.ok === false) {
+    throw new Error(`${persona.name}: LLM demo run refused: ${summary?.reason || "unknown"}`);
+  }
+  if (summary.scoredBy !== "llm-rubric") {
+    throw new Error(`${persona.name}: scoredBy is ${summary.scoredBy}, not llm-rubric`);
+  }
+  const scoringCalls = client.calls.filter((c) =>
+    c.messages.some((m) => m.role === "user" && String(m.content).includes("Score this answer against ONLY")),
+  ).length;
+  if (scoringCalls !== 5) {
+    throw new Error(
+      `${persona.name}: ${scoringCalls} LLM scoring calls, expected 5 (per-question only — a 6th would be a silent re-score)`,
+    );
+  }
+  // Per-question vs final: each final dimension score must be the rounded
+  // mean of exactly the per-question scores shown during the run.
+  const drift = [];
+  for (const dim of RUBRIC.dimensions) {
+    const shown = steps.map((s) => s.llmScore?.scores?.[dim.id]).filter((v) => Number.isInteger(v));
+    if (shown.length !== PER_DIM_ANSWER_COUNT[dim.id]) {
+      throw new Error(`${persona.name}: ${dim.id} was scored per-question ${shown.length} times, expected ${PER_DIM_ANSWER_COUNT[dim.id]}`);
+    }
+    const mean = Math.round(shown.reduce((a, b) => a + b, 0) / shown.length);
+    if (mean !== summary.dimensionScores[dim.id].score) {
+      drift.push(`${dim.id}: per-question mean ${mean} but final ${summary.dimensionScores[dim.id].score}`);
+    }
+  }
+  if (drift.length) {
+    throw new Error(`${persona.name}: per-question vs final drift — ${drift.join("; ")}`);
+  }
+  const followUps = steps.filter((s) => s.followUp).length;
+  if (followUps !== EXPECTED_LLM_FOLLOWUPS[persona.id]) {
+    throw new Error(`${persona.name}: ${followUps} follow-ups, expected ${EXPECTED_LLM_FOLLOWUPS[persona.id]}`);
+  }
+  return {
+    llmOverallScore: summary.overallScore,
+    llmRecommendation: summary.recommendation,
+    llmDimensionScores: Object.fromEntries(
+      Object.entries(summary.dimensionScores).map(([id, v]) => [id, v.score]),
+    ),
+    llmFollowUps: followUps,
+    llmScoringCalls: scoringCalls,
+  };
+}
+
+const results = [];
+for (const persona of personas) {
   const base = scorePersona(persona);
   const flow = runPersonaFlow(persona);
-  return { ...base, ...flow };
-});
+  const llmPath = await runPersonaLlmPath(persona);
+  results.push({ ...base, ...flow, llmPath });
+}
 let failures = 0;
 console.log("| Persona | Overall | Recommendation | Technical | Problem-solving | Communication | Motivation |");
 console.log("|---|---|---|---|---|---|---|");
@@ -183,9 +266,18 @@ for (const r of results) {
   if (!flowOk || !savedOk) failures++;
   console.log(`| ${r.persona} | ${r.flowOverallScore}/5 | ${flowOk ? "**" + r.flowRecommendation + "**" : r.flowRecommendation + " (EXPECTED " + r.expectedRecommendation + ")"} | ${r.savedOverallScore}/5 | ${savedOk ? r.savedRecommendation : r.savedRecommendation + " (EXPECTED " + r.expectedRecommendation + ")"} | ${r.expectedRecommendation} | ${r.steps.length} ok |`);
 }
+console.log("\nLLM path, stubbed fair-rubric LLM (runDemoScreen + scoreScreen reuse, 5 scoring calls, no re-score):");
+console.log("| Persona | LLM overall | LLM verdict | Expected | Follow-ups | Per-question = final |");
+console.log("|---|---|---|---|---|---|");
+for (const r of results) {
+  const llmOk = r.llmPath.llmRecommendation === r.expectedRecommendation;
+  if (!llmOk) failures++;
+  console.log(`| ${r.persona} | ${r.llmPath.llmOverallScore}/5 | ${llmOk ? "**" + r.llmPath.llmRecommendation + "**" : r.llmPath.llmRecommendation + " (EXPECTED " + r.expectedRecommendation + ")"} | ${r.expectedRecommendation} | ${r.llmPath.llmFollowUps} | yes, ${r.llmPath.llmScoringCalls} scoring calls |`);
+}
 writeFileSync(join(dir, "results.json"), JSON.stringify(results, null, 2) + "\n");
 if (failures) {
   console.error(`\n${failures} persona(s) did not land on the expected recommendation.`);
   process.exit(1);
 }
 console.log("\n3/3 calibration OK — the rubric separates strong / average / weak, through the full flow.");
+console.log("3/3 LLM path OK (stubbed fair-rubric LLM) — same verdicts, per-question scores reused, no re-score.");

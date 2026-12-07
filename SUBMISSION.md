@@ -117,7 +117,10 @@ BYOK for Gemini/OpenRouter — Gemini BYOK must use model
 `gemini-3.5-flash-lite` (the panel preset `models/gemini-3.8-flash` returns
 HTTP 503; `gemini-2.5-flash-lite` 404s). Scoring math calibrated offline:
 three fictional test personas land Strong yes / Yes / No exactly as expected
-(`screenroom/EVALS.md`). Node tests run against the real runtime with a
+(`screenroom/EVALS.md`). The LLM interviewer reuses each answer's
+per-question score for the final verdict instead of silently re-scoring
+(same evidence, same scale); Jordan Lee's answers were rewritten so a fair
+LLM rubric read lands Yes, matching the persona design. Node tests run against the real runtime with a
 scripted model (`node --test tests/*.mjs` in `screenroom/`; count in
 `screenroom/EVALS.md`); `check_partner.mjs` verifies the peer leg both ways
 against the live URLs.

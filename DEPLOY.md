@@ -1,7 +1,7 @@
 # ScreenRoom — deploy guide (Cloudflare Pages, free tier)
 
 Status 2026-12-07 ~21:50 SGT: **Real LLM interviewer + live peer call** —
-pushed to `main` (commit `[NEW]`, 171 files), Cloudflare auto-deploy:
+pushed to `main` (commit `b94fafe9cfc1d7cc6c809458cc9ecbed92d1fd6d`, 171 files), Cloudflare auto-deploy:
 `llm-interviewer.js` (adaptive follow-ups + LLM rubric scoring with quoted
 evidence, heuristic stays as labelled fallback), `network-graph.js` trace
 step 5 now a real peer call through the runtime with the consent card,

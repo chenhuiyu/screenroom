@@ -46,7 +46,7 @@
         "question": "Give them a live incident (e.g. p95 doubled after a deploy) and watch how they narrow it down."
       }
     ],
-    "screenId": "SCR-MXDBOJQX-1",
+    "screenId": "SCR-MXDCXPTJ-1",
     "steps": [
       "start ok (question 1)",
       "5 answers recorded, done + readyToScore",
@@ -79,11 +79,23 @@
       }
     },
     "savedOverallScore": 5,
-    "savedRecommendation": "Strong yes"
+    "savedRecommendation": "Strong yes",
+    "llmPath": {
+      "llmOverallScore": 5,
+      "llmRecommendation": "Strong yes",
+      "llmDimensionScores": {
+        "technical_depth": 5,
+        "problem_solving": 5,
+        "communication": 5,
+        "motivation_fit": 5
+      },
+      "llmFollowUps": 0,
+      "llmScoringCalls": 5
+    }
   },
   {
     "persona": "Jordan Lee (fictional)",
-    "who": "Average — correct but generic, few numbers",
+    "who": "Average — correct, names the approach and trade-off, no numbers",
     "overallScore": 3,
     "recommendation": "Yes",
     "expectedRecommendation": "Yes",
@@ -125,7 +137,7 @@
         "question": "Give them a live incident (e.g. p95 doubled after a deploy) and watch how they narrow it down."
       }
     ],
-    "screenId": "SCR-MXDBOJTW-2",
+    "screenId": "SCR-MXDCXQ1T-3",
     "steps": [
       "start ok (question 1)",
       "5 answers recorded, done + readyToScore",
@@ -158,7 +170,19 @@
       }
     },
     "savedOverallScore": 3,
-    "savedRecommendation": "Yes"
+    "savedRecommendation": "Yes",
+    "llmPath": {
+      "llmOverallScore": 3,
+      "llmRecommendation": "Yes",
+      "llmDimensionScores": {
+        "technical_depth": 3,
+        "problem_solving": 3,
+        "communication": 3,
+        "motivation_fit": 3
+      },
+      "llmFollowUps": 0,
+      "llmScoringCalls": 5
+    }
   },
   {
     "persona": "Sam Patel (fictional)",
@@ -207,7 +231,7 @@
         "question": "Ask what part of this role they would find boring, and how they would handle that quarter."
       }
     ],
-    "screenId": "SCR-MXDBOJU1-3",
+    "screenId": "SCR-MXDCXQ27-5",
     "steps": [
       "start ok (question 1)",
       "5 answers recorded, done + readyToScore",
@@ -240,6 +264,18 @@
       }
     },
     "savedOverallScore": 1.5,
-    "savedRecommendation": "No"
+    "savedRecommendation": "No",
+    "llmPath": {
+      "llmOverallScore": 1,
+      "llmRecommendation": "No",
+      "llmDimensionScores": {
+        "technical_depth": 1,
+        "problem_solving": 1,
+        "communication": 1,
+        "motivation_fit": 1
+      },
+      "llmFollowUps": 5,
+      "llmScoringCalls": 5
+    }
   }
 ]

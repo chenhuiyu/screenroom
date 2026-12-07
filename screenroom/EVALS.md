@@ -9,12 +9,12 @@ then saved through `App.saveScreenSummary` (the LLM path) and read back with
 `App.getScreenSummary` — and writes scored summaries to
 `evals/results.json`. The original `data.js` `computeSummary` calibration
 check runs alongside, so a flow/calibration disagreement would show up.
-Last run: **2026-12-05, 3/3 calibration OK, 3/3 full-flow OK**.
+Last run: **2026-12-07, 3/3 calibration OK, 3/3 full-flow OK, 3/3 LLM path OK (stubbed fair-rubric LLM)**.
 
 | Persona | Who (fictional) | Overall | Full-flow overall | Recommendation | Technical | Problem-solving | Communication | Motivation |
 |---|---|---|---|---|---|---|---|---|
 | Maya Rao | Strong — ships, measures, owns trade-offs | 5.0/5 | 4.8/5 | **Strong yes** | 5.0 | 4.7 | 4.5 | 5.0 |
-| Jordan Lee | Average — correct but generic, few numbers | 3.0/5 | 3.0/5 | **Yes** | 3.0 | 3.0 | 3.0 | 3.0 |
+| Jordan Lee | Average — correct, names the approach and trade-off, no numbers | 3.0/5 | 3.0/5 | **Yes** | 3.0 | 3.0 | 3.0 | 3.0 |
 | Sam Patel | Weak — vague, dodges, no specifics | 1.5/5 | 1.4/5 | **No** | 1.3 | 1.7 | 1.5 | 1.0 |
 
 "Overall" is the `computeSummary` calibration (dimension scores rounded to
@@ -82,7 +82,10 @@ persona has no numbers, no mechanism, and no second example when pushed —
 persona is correct on every question but generic: right approach, no
 measurement, no failure mode. That is exactly the 5 / 3 / 1 split the rubric
 is written to produce — and the evals prove the code produces it, instead of
-every candidate collapsing to a mushy 3.0.
+every candidate collapsing to a mushy 3.0. (The average persona's answers
+were rewritten 2026-12-07 — see Bug 2 below — to name the approach and the
+main trade-off on every question, still with no numbers: the old wording was
+so thin a real LLM read it as 1s, not 3s.)
 
 The personas and their per-answer draft scores are copied from the FirstCall
 project (`~/workspace/twilio-voice-hackathon/firstcall/data/personas.json`);
@@ -176,14 +179,95 @@ network, manifest and runtime are untouched):
   fabricated reply. 16 tests in `tests/live-peer-step.test.mjs`, all with
   stubs — the end-to-end consent-card flow still needs a real-browser run.
 
-Automated checks now: `node --test "tests/*.test.mjs"` — **107 tests, 107
-pass** (70 + 16 live-peer + 16 llm-interviewer + 5 activity-feed). Evals
-still 3/3; `build_network --check` clean; `check_partner` live both ways
-exit 0.
+## Bug 2 — LLM verdict contradicts the persona design — 2026-12-07
+
+Live run (real browser, Gemini key, `gemini-3.5-flash-lite`) found two
+contradictions in the LLM path:
+
+- Jordan Lee: 1/5 on all five questions, follow-ups on every question, final
+  Overall 1/5, verdict No — but the page shows "Expected verdict for this
+  persona: Yes".
+- Maya Rao: per-question initial scores were all 5/5, but the final re-score
+  dropped Q3 to 3/5 (overall 4.5/5, Strong yes — the verdict itself was
+  right, the per-question vs final numbers disagree visibly).
+
+Root causes — two, both in the LLM path, not the label:
+
+1. **Jordan's answers were too thin for the rubric as an LLM reads it.**
+   "We used retrieval", "measure accuracy on some test queries", "watched
+   the metrics for a while" name almost no concrete mechanism or trade-off.
+   Rubric level 1 is "Vague or incorrect claims"; level 3 is "Explains their
+   system correctly; knows standard approaches and trade-offs". The human
+   `score_draft: 3` fills in "correct but generic" charitably; a strict model
+   does not — it scored 1s and asked a follow-up on every question.
+2. **The final verdict silently re-scored.** In demo mode with a key,
+   `runDemoScreen` scores each answer per-question (shown to the visitor),
+   then `scoreScreen` called `scoreAnswer` again on the same five answers —
+   a second independent LLM sample. Sampling variance is what dropped Maya's
+   Q3 from 5/5 to 3/5. Same evidence, same prompt, different sample, and
+   nothing saying a re-score had happened.
+
+Fix (smallest coherent one):
+
+- `evals/personas.json`: Jordan's five answers rewritten to be unambiguously
+  level-3 — each names the standard approach and the main trade-off with a
+  concrete step, still with no numbers, no failure-mode analysis, and no
+  "what I would change" (that is level 5). `score_draft` stays 3; label now
+  "Average — correct, names the approach and trade-off, no numbers".
+- `llm-interviewer.js`: two prompt anchors. `scoreAnswer` now carries
+  "use 3 for a correct answer that names the standard approach and the main
+  trade-off, even without numbers; use 1 only for vague, incorrect, or
+  evasive answers that name no approach; use 5 when the answer adds numbers,
+  failure modes, or what the candidate would change". `askFollowUp` carries
+  "an answer that names its approach and the main trade-off is specific
+  enough to score even without numbers".
+- `llm-interviewer.js` `scoreScreen` + `demo-mode.js` `runDemoScreen`:
+  `scoreScreen` accepts optional `perAnswerScores` (the per-question
+  `scoreAnswer` results, keyed by question id) and reuses them instead of
+  re-scoring; the activity feed logs "Reused \<id\> per-question LLM score —
+  same evidence, no re-score" for each. An answer with no usable
+  per-question score (per-question call failed) is scored fresh there, with
+  the heuristic fallback on a second failure. The tracker "Score with LLM
+  rubric" button passes nothing, so it still scores each answer once, in
+  that call only — no contradiction can arise there.
+- New `evals/fair-llm-stub.mjs`: a stub LLM client simulating a fair
+  rubric-faithful read, scoring only from the answer text via the rubric's
+  published level descriptors (never from `score_draft`). `run-evals.mjs`
+  now runs all three personas through the LLM path too (`runDemoScreen` +
+  stub interviewer) and asserts the verdict matches expected, the final
+  dimension scores equal the rounded means of the per-question scores shown,
+  exactly 5 scoring calls (no re-score), and the follow-up counts.
+- Tests: 6 in `tests/fair-llm-stub.test.mjs` (including a regression test
+  with the pre-fix Jordan text, which lands 2.8/No under the stub) and 2 in
+  `tests/llm-interviewer.test.mjs` (reuse beats a drifting second sample;
+  partial reuse scores the missing answer fresh).
+
+New numbers, 2026-12-07 (heuristic/calibration path unchanged — Jordan
+still 3.0/Yes, Maya 4.8/Strong yes, Sam 1.4/No):
+
+| Persona | LLM overall (stub) | LLM verdict | Follow-ups | Scoring calls | Per-question = final |
+|---|---|---|---|---|---|
+| Maya Rao | 5.0/5 (5/5/5/5) | **Strong yes** | 0 | 5 | yes |
+| Jordan Lee | 3.0/5 (3/3/3/3) | **Yes** | 0 | 5 | yes |
+| Sam Patel | 1.0/5 (1/1/1/1) | **No** | 5 | 5 | yes |
+
+Two honest limits of the stub: it is harsher than the human drafts on Sam
+(1.0 vs 1.4/1.5 — its level-1 rule fires on every evasive answer, where the
+drafts gave Q2/Q4 a 2); the verdict is No either way. And its follow-up rule
+is cruder than a real model's — it would not have flagged the old Jordan
+answers for follow-ups (they name an approach), only the verdict. The live
+re-check with a real key in a real browser is still needed to prove a real
+model reads the rewritten Jordan answers as Yes; the stub proves the pipeline
+and the persona text, not the model.
+
+Automated checks now: `node --test "tests/*.test.mjs"` — **119 tests, 119
+pass** (107 + 4 trace-live-reads from the parallel trace fix + 6
+fair-llm-stub + 2 llm-interviewer reuse). Evals 3/3 on all three paths
+(calibration, full flow, LLM stub).
 
 ## Automated checks that also run
 
-- `node --test "tests/*.test.mjs"` — 70 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 12 demo-mode + 6 dashboard + 13 network-graph; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
+- `node --test "tests/*.test.mjs"` — 119 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 12 demo-mode + 6 dashboard + 13 network-graph + 16 live-peer + 18 llm-interviewer + 5 activity-feed + 4 trace-live-reads + 6 fair-llm-stub; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
 - `node ../spec-repo/skills/agentify-website/scripts/build_network.mjs screenroom.hocon --manifest agent-manifest.json --check`
   — HOCON → network JSON, validation, and the conformance checks (manifest
   match, partner URLs, bridge placement).

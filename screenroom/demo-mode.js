@@ -135,8 +135,11 @@ function scoreWithPersonaDrafts(app, screen, plan) {
  *   - llm: an interviewer from llm-interviewer.js, or null. When set, each
  *     answer is scored by the LLM and the interviewer may ask one follow-up
  *     (shown as an annotation only — a persona has no follow-up answer, so
- *     none is ever fabricated); the final verdict comes from the LLM rubric
- *     path (scoreScreen). When null, the heuristic + human-calibration path
+ *     none is ever fabricated); the final verdict aggregates the
+ *     per-question LLM scores collected during the run (scoreScreen reuses
+ *     them, so it cannot contradict the scores shown per question — a
+ *     fresh re-score once dropped Maya Rao's Q3 from 5/5 to 3/5 on the
+ *     live run). When null, the heuristic + human-calibration path
  *     below runs exactly as before.
  * :return: The saved summary on success; {ok: false, reason} (and
  *   stopped: true when stopped) when the run is refused or fails. Refuses
@@ -153,6 +156,11 @@ export async function runDemoScreen(app, persona, hooks = {}) {
   const started = app.startScreen({ candidateName: persona.name, roleId: DEMO_ROLE_ID });
   if (!started.ok) return { ok: false, reason: started.reason };
   const screenId = started.screen.id;
+  // Per-question LLM scores, keyed by question id, for the final verdict:
+  // scoreScreen reuses these instead of re-scoring, so the final summary
+  // cannot contradict the scores shown per question. An answer whose
+  // per-question scoring failed has no entry and is scored fresh there.
+  const perAnswerScores = {};
   for (let i = 0; i < plan.length; i++) {
     if (typeof hooks.isStopped === "function" && hooks.isStopped()) {
       return { ok: false, reason: "Demo stopped.", stopped: true };
@@ -172,6 +180,7 @@ export async function runDemoScreen(app, persona, hooks = {}) {
       onActivity("llm-call", `Scoring Q${i + 1} with ${llm.setup.model}…`, "");
       try {
         step.llmScore = await llm.scoreAnswer({ question: questions[i], answer: plan[i].answer });
+        perAnswerScores[questions[i].id] = step.llmScore;
         onActivity("llm-call", `Scored Q${i + 1}`, "LLM call done");
         for (const dim of RUBRIC.dimensions) {
           if (step.llmScore.scores[dim.id] === undefined) continue;
@@ -209,9 +218,11 @@ export async function runDemoScreen(app, persona, hooks = {}) {
   }
   let saved;
   if (llm) {
-    // Real LLM verdict: scoreScreen re-scores the five recorded answers
-    // against the rubric (falling back per answer if a call fails).
-    const summary = await llm.scoreScreen({ app, screen, onActivity });
+    // Real LLM verdict: scoreScreen aggregates the per-question LLM scores
+    // collected during the run (reused, not re-scored — see perAnswerScores
+    // above); an answer whose per-question scoring failed is scored fresh
+    // there, falling back to the heuristic only if that call fails too.
+    const summary = await llm.scoreScreen({ app, screen, onActivity, perAnswerScores });
     if (summary && summary.ok === false) return summary;
     saved = { ok: true, summary };
   } else {

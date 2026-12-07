@@ -5,7 +5,10 @@
 // boots it fetches ./agent-manifest.json, ./links.json and
 // ./screenroom.network.json, renders an SVG graph of the agent network, and
 // renders a step-by-step trace of what an external agent does with
-// ScreenRoom, using live page state from App.page.getState().
+// ScreenRoom, using live page state from App.page.getState() — the App class
+// imported from ./script.js, the same singleton site-actions.js, site.js and
+// demo-mode.js use. script.js is an ES module, so App never lands on window:
+// window.App is undefined in this browser, and any window.App lookup fails.
 //
 // Rules this module follows:
 // - No API key anywhere. No money spent. No writes: the booking step calls
@@ -28,8 +31,12 @@
 //   peerLabelFromId(peerId) -> string
 //   runLivePeerStep({ runTurn, engine, requestText, onEvent }) -> Promise<result>
 //   peerStepReceived(result) -> what step 5 shows in its "Came back" box
+//   tracePage() -> the imported App.page singleton, or null
+//   readLiveState(page?) -> App.page.getState() output, or null when unavailable
+//   readLiveCheck(page?, checkArgs) -> App.page.checkBooking result, or an honest error
 
 import { createActivityFeed, renderActivityFeed } from "./activity.js";
+import { App } from "./script.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const VIEW_W = 640;
@@ -503,27 +510,64 @@ function renderStep(container, step) {
   return { recv };
 }
 
-function liveCheckResult(step) {
-  if (!step.checkArgs) return step.received;
-  const page = window.App && window.App.page;
-  if (!page || typeof page.checkBooking !== "function") {
-    return { error: "App.page.checkBooking is not available in this browser — nothing was checked." };
-  }
-  try {
-    return page.checkBooking(step.checkArgs);
-  } catch (err) {
-    return { error: `checkBooking threw: ${err && err.message ? err.message : String(err)}` };
-  }
+/**
+ * The page singleton the trace reads from.
+ *
+ * This is the imported App class, not window.App: script.js is an ES module,
+ * so its App class is module-scoped and never lands on window. The trace used
+ * to read window.App.page here, which is undefined in the deployed browser —
+ * steps 2 and 3 always errored even though the page singleton existed — while
+ * the assistant's site actions kept working, because site-actions.js, site.js
+ * and demo-mode.js all import App from "./script.js". The trace does the same
+ * now. The reads below are exactly the reads the registered site actions
+ * perform: website_get_screenroom_state executes App.page.getState(), and the
+ * booking check calls App.page.checkBooking.
+ */
+export function tracePage() {
+  return App.page || null;
 }
 
-function liveState() {
-  const page = window.App && window.App.page;
+/**
+ * Read the live page state for the trace, or null when the page is not
+ * available (trace loaded without the page script) or the read throws. The
+ * page argument is injectable for tests; the browser default is the imported
+ * App singleton. A null result is honest, never fabricated: the steps built
+ * from it say the state could not be read.
+ */
+export function readLiveState(page = tracePage()) {
   if (!page || typeof page.getState !== "function") return null;
   try {
     return page.getState();
   } catch (err) {
     return null;
   }
+}
+
+/**
+ * Run the read-only booking check for a step's checkArgs against the live
+ * page, or an honest error object when the page or the check is unavailable.
+ * The page argument is injectable for tests; the browser default is the
+ * imported App singleton. Nothing is booked.
+ */
+export function readLiveCheck(page = tracePage(), checkArgs) {
+  if (!checkArgs) return null;
+  if (!page || typeof page.checkBooking !== "function") {
+    return { error: "App.page.checkBooking is not available in this browser — nothing was checked." };
+  }
+  try {
+    return page.checkBooking(checkArgs);
+  } catch (err) {
+    return { error: `checkBooking threw: ${err && err.message ? err.message : String(err)}` };
+  }
+}
+
+function liveCheckResult(step) {
+  if (!step.checkArgs) return step.received;
+  return readLiveCheck(tracePage(), step.checkArgs);
+}
+
+function liveState() {
+  return readLiveState();
 }
 
 async function boot() {

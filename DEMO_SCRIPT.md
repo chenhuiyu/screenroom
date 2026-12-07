@@ -91,7 +91,7 @@ side-by-side comparison table. Click the verdict filter to "No".)
 ### 0:58–1:22 — The agent network, live
 
 (Scroll to "The agent network, live". Click the coordinator node, then the
-peer node. Press "Play the trace" and let two steps appear.)
+peer node. Press "Play the trace" and let the five steps appear.)
 
 > "Five agents run this site, and the graph is drawn from the real manifest
 > and network files — not a screenshot. Press play and you watch an outside

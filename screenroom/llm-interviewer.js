@@ -147,6 +147,20 @@ function dimName(dimId) {
   return RUBRIC.dimensions.find((d) => d.id === dimId)?.name || dimId;
 }
 
+/**
+ * A per-question scoreAnswer result is reusable for its question only when
+ * it carries a whole-number 1-5 score for every dimension that question
+ * maps to. Anything else (a failed per-question call, a partial result) is
+ * not reused — scoreScreen scores that answer fresh instead.
+ */
+function validReuse(entry, question) {
+  if (!entry || typeof entry !== "object" || !entry.scores || typeof entry.scores !== "object") return false;
+  return (question.rubric || []).every((dimId) => {
+    const value = entry.scores[dimId];
+    return Number.isInteger(value) && value >= 1 && value <= 5;
+  });
+}
+
 // ---- the interviewer -------------------------------------------------------
 
 /**
@@ -183,7 +197,7 @@ export function createInterviewer({ client, setup }) {
     try {
       const content = await callLlm(
         "You are the interviewer in a structured first-round screen for the Applied AI Engineer role at Meridian Labs. Reply with strict JSON only, no other text.",
-        `Decide whether the candidate's answer below is too thin to judge against the rubric dimensions it maps to. If it is too thin, write ONE short follow-up question grounded in a specific thin or vague part of the answer. If the answer is already specific enough to score, say so.
+        `Decide whether the candidate's answer below is too thin to judge against the rubric dimensions it maps to. If it is too thin, write ONE short follow-up question grounded in a specific thin or vague part of the answer. If the answer is already specific enough to score, say so. An answer that names its approach and the main trade-off is specific enough to score even without numbers — only ask when the answer is too thin to judge at all.
 
 Question: ${q.text || ""}
 Rubric dimensions this question maps to:
@@ -225,7 +239,7 @@ Reply with strict JSON only, no other text:
         : "";
     const content = await callLlm(
       "You are scoring one answer from a structured first-round screen for the Applied AI Engineer role at Meridian Labs. Score only the listed dimensions, against the published rubric levels. Reply with strict JSON only, no other text.",
-      `Score this answer against ONLY the rubric dimensions listed below. For each dimension, quote the exact words from the answer that earned the score, and write one plain sentence saying why.
+      `Score this answer against ONLY the rubric dimensions listed below. For each dimension, quote the exact words from the answer that earned the score, and write one plain sentence saying why. Calibration: use 3 for a correct answer that names the standard approach and the main trade-off, even without numbers; use 1 only for vague, incorrect, or evasive answers that name no approach; use 5 when the answer adds numbers, failure modes, or what the candidate would change.
 
 Question: ${q.text || ""}
 Candidate's answer:
@@ -284,8 +298,19 @@ Reply with strict JSON only, no other text:
    * (or the save refusal, { ok: false, reason }, when it cannot be saved).
    * onActivity(kind, label, detail) is called for each LLM call and score,
    * when given (the demo and tracker pass their activity feed's log).
+   *
+   * perAnswerScores (optional): the per-question scoreAnswer results
+   * already shown for these answers, as a plain object (or Map) keyed by
+   * question id. When an answer has one, it is reused as-is — same
+   * evidence, same scale, no second LLM sample — and the activity feed
+   * says so. This is what stops the final verdict contradicting the
+   * per-question scores the visitor just watched (a fresh re-score once
+   * dropped Maya Rao's Q3 from 5/5 to 3/5 on the live run). An answer
+   * with no usable per-question score is scored fresh here, exactly as
+   * before. The tracker button passes nothing, so it still scores each
+   * answer once, in this call only.
    */
-  async function scoreScreen({ app, screen, onActivity }) {
+  async function scoreScreen({ app, screen, onActivity, perAnswerScores }) {
     const activity = typeof onActivity === "function" ? onActivity : () => {};
     const questions = allQuestions();
     const qById = new Map(questions.map((qq) => [qq.id, qq]));
@@ -300,6 +325,21 @@ Reply with strict JSON only, no other text:
       const question = qById.get(baseId);
       if (!question) continue;
       const transcript = ans.transcript || "";
+      const reuseEntry =
+        perAnswerScores instanceof Map ? perAnswerScores.get(baseId) : perAnswerScores?.[baseId];
+      if (validReuse(reuseEntry, question)) {
+        activity("note", `Reused ${baseId} per-question LLM score`, "same evidence — no re-score");
+        for (const dimId of question.rubric || []) {
+          if (!(dimId in perDimScores)) continue;
+          perDimScores[dimId].push(reuseEntry.scores[dimId]);
+          const quote = typeof reuseEntry.evidence?.[dimId] === "string" ? reuseEntry.evidence[dimId] : "";
+          const justification =
+            typeof reuseEntry.justifications?.[dimId] === "string" ? reuseEntry.justifications[dimId] : "";
+          perDimJustifications[dimId].push(quote ? `"${quote}" — ${justification}` : justification);
+          activity("score", `${baseId} · ${dimName(dimId)}: ${reuseEntry.scores[dimId]}/5`, quote || "");
+        }
+        continue;
+      }
       activity("llm-call", `Scoring ${baseId} with ${model}…`, "");
       let result = null;
       try {
