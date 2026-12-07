@@ -40,7 +40,7 @@
     # hosting, put the partner's https network URL here and in "tools", and its origin
     # in allowed_peers.
     "link_labels": {
-        "http://127.0.0.1:8080/tidewhistle_guesthouse": "Tidewhistle Guesthouse"
+        "https://tidewhistle-guesthouse.pages.dev/tidewhistle_guesthouse": "Tidewhistle Guesthouse"
     },
 
     "commondefs": {
@@ -120,7 +120,7 @@ How to work:
                 "screener",
                 "scorer",
                 "scheduler",
-                "http://127.0.0.1:8080/tidewhistle_guesthouse"
+                "https://tidewhistle-guesthouse.pages.dev/tidewhistle_guesthouse"
             ]
         },
         {

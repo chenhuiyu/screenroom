@@ -18,9 +18,9 @@ import { StubOption } from "./stub_option.mjs";
 import { ScriptedModel } from "./scripted_model.mjs";
 
 const NETWORK_NAME = "screenroom";
-const BASE = "http://localhost:8081"; // the ScreenRoom origin in the demo (README serve command)
-const PEER_ORIGIN = "http://127.0.0.1:8080"; // the Tidewhistle guesthouse origin
-const PEER_NETWORK = "http://127.0.0.1:8080/tidewhistle_guesthouse";
+const BASE = "https://screenroom-5br.pages.dev"; // the live ScreenRoom origin (Cloudflare Pages)
+const PEER_ORIGIN = "https://tidewhistle-guesthouse.pages.dev"; // the live Tidewhistle guesthouse origin
+const PEER_NETWORK = "https://tidewhistle-guesthouse.pages.dev/tidewhistle_guesthouse";
 
 globalThis.document = StubDocument.fromHtml(await readFile(new URL("../index.html", import.meta.url), "utf8"), `${BASE}/`);
 globalThis.Option = StubOption;
@@ -210,7 +210,7 @@ test("demo flow: peer leg wiring — closed peer policy, consent card, dates-onl
   const consentP = AssistantMount.consent({
     kind: "network",
     peerLabel: "Tidewhistle Guesthouse",
-    peerOrigin: "127.0.0.1:8080",
+    peerOrigin: "tidewhistle-guesthouse.pages.dev",
     requestText: request,
   });
   assert.equal(title.focused, true, "consent() did not move focus to the card while it waits");

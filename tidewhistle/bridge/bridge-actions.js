@@ -26,7 +26,7 @@ class BridgeActions {
    * would share them with every site on the web.
    */
   static CALLERS = [
-    "http://localhost:8081",
+    "https://screenroom-5br.pages.dev",
   ];
 
   /**

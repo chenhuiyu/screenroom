@@ -1,44 +1,27 @@
 # ScreenRoom — deploy guide (Cloudflare Pages, free tier)
 
-Status 2026-12-05 ~03:40 SGT: code is deploy-ready. **GitHub repo not yet
-created** — see §0. Nothing is live yet, nothing is submitted.
+Status 2026-12-07 ~21:00 SGT: **LIVE on Cloudflare Pages** — ScreenRoom
+https://screenroom-5br.pages.dev/ and Tidewhistle
+https://tidewhistle-guesthouse.pages.dev/ (both verified rendering by the
+browser 2026-12-07 20:57–20:58 SGT). **Peer-URL swap done** (this file §2):
+all 6 localhost spots now point at the live https URLs; networks rebuilt,
+`--check` clean, screenroom tests **44/44**, tidewhistle **40/40**,
+`check_partner.mjs` clean both ways against the live URLs. Re-push of the
+8 changed files in progress (new commit hash to be filled below).
+Previous push: https://github.com/chenhuiyu/screenroom, `main`, commit
+`61e0fae8d732a82e55ee80ac4dcce4bc9e6b8106` (161 files; remote verified:
+`screenroom/agent-manifest.json` + `tidewhistle/index.html` present, raw
+manifest public and valid JSON).
 
-## 0. Repo — BLOCKED, needs Yvette (or a browser task in her GitHub session)
+## 0. Repo — DONE (was blocked, Yvette created it by hand)
 
-The GitHub connector is connected as `chenhuiyu`, but `create_repository`
-fails with `403 Resource not accessible by integration`: the Muse GitHub App
-cannot create repositories under a personal account. `gh` CLI is also not
-logged in on this machine — do not `gh auth login` (see
-`github/references/snapshot-push.md`).
-
-**What is needed:** create the repo **by hand on github.com** (or via a
-browser task signed in as her):
-
-- Name: `screenroom`, owner `chenhuiyu` → https://github.com/chenhuiyu/screenroom
-- Public. **Empty** — no README, no .gitignore, no licence (all of those are
-  pushed from here).
-- After creating it, the GitHub App may need the repo added to its
-  installation (GitHub → Settings → Applications → Muse → Repository access)
-  before the connector can push to it. If the push fails with an access
-  error, that is the fix.
-
-Once the empty repo exists, push from here with the connector (snapshot push,
-see `github/references/snapshot-push.md`):
-
-```shell
-cd ~/workspace/open-agentic-web-challenge
-/opt/hatch/bin/github push-files --owner chenhuiyu --repo screenroom \
-  --branch main --message "ScreenRoom: agentified first-round interview site for the Open Agentic Web Challenge" \
-  --source-dir ~/workspace/open-agentic-web-challenge \
-  --paths-file /tmp/screenroom-push-paths.txt
-```
-
-The paths manifest (`/tmp/screenroom-push-paths.txt`, NUL-delimited) is
-already built: 161 files, ~4.5 MB — root docs (`README.md`, `LICENSE`,
-`.gitignore`, `SUBMISSION.md`, `DEMO_SCRIPT.md`, `GITHUB.md`, `DEPLOY.md`)
-plus `screenroom/` and `tidewhistle/`. Excluded: `site/` (Week 1 prototype),
-`spec-repo/`, `tests/`, `serve.py`, `STATUS.md`, `research-2026-12-05.md`,
-and the two binary font files below.
+Repo `chenhuiyu/screenroom` (public, empty) was created by Yvette on
+github.com 2026-12-05. The push used the connector snapshot-push route
+(manifest `/tmp/screenroom-push-paths.txt`, rebuilt 2026-12-05; 161 files,
+~4.6 MB, no binary fonts — `tidewhistle/fonts/*.woff2` excluded, snapshot
+push is UTF-8 only). The `create_repository` 403 and `gh`-not-logged-in
+blockers no longer apply. Sync record saved at
+`~/workspace/open-agentic-web-challenge.muse-github-snapshot-sync.json`.
 
 **Fonts caveat:** `tidewhistle/fonts/fredoka.woff2` and
 `tidewhistle/fonts/nunito.woff2` are binary, and the connector's snapshot
@@ -55,7 +38,7 @@ for passwords" grounding text, settings-panel copy, and fake `AIzaFAKE` /
 `build_network.mjs --check` clean; tidewhistle tests **40/40**; no `.env`
 files anywhere in the two trees.
 
-## 1. Cloudflare Pages projects (do after the repo exists)
+## 1. Cloudflare Pages projects — DONE 2026-12-07
 
 Two Pages projects from the **same repo**, free tier, static, no build step:
 
@@ -69,16 +52,24 @@ In Cloudflare: Pages → Create → Connect to Git → pick `chenhuiyu/screenroo
 Deploy. Both sites must be live on **https** and stay live until judging ends
 (Jan 18, 2027).
 
+Live URLs (2026-12-07): `screenroom` → **https://screenroom-5br.pages.dev/**
+(note: Cloudflare assigned `screenroom-5br`, not `screenroom`);
+`tidewhistle-guesthouse` → **https://tidewhistle-guesthouse.pages.dev/**.
+Deploy note: the GitHub OAuth "Authorize" button was greyed out for the
+automated browser twice; Yvette clicked it herself, then approved the sudo-mode
+check in GitHub Mobile (digits 36), and the browser finished both projects.
+
 `_headers` in each folder is already correct (`#` comments; CORS
 `Access-Control-Allow-Origin: *` on `agent-manifest.json`, `*.network.json`,
 `links.json`, `agent-mcp.json`, `.well-known/*`, `bridge/*`; CSP rule for
 `/runtime/sandbox-worker.js`). `index.html`, `agent-manifest.json` and the
 network JSON are at each site root.
 
-## 2. Point the sites at each other (do AFTER §1, when both https URLs exist)
+## 2. Point the sites at each other — DONE 2026-12-07 ~21:00 SGT
 
 Let `S` = ScreenRoom Pages URL, `T` = Tidewhistle Pages URL
-(e.g. `https://screenroom.pages.dev`, `https://tidewhistle-guesthouse.pages.dev`).
+(`S` = `https://screenroom-5br.pages.dev`,
+`T` = `https://tidewhistle-guesthouse.pages.dev`).
 
 ### ScreenRoom → live guesthouse
 
