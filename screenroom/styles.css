@@ -301,3 +301,14 @@ footer {
   .gauge-ring { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   a { color: #111; }
 }
+
+/* ---- activity feed: visible agent reasoning ---- */
+.activity-heading { margin: 18px 0 8px; font-size: 0.95rem; }
+.activity-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; font-size: 0.9rem; }
+.activity-event { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft); }
+.activity-kind { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--primary); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+.activity-event.activity-error .activity-kind { color: #b91c1c; }
+.activity-event.activity-score .activity-kind { color: #047857; }
+.activity-event.activity-peer .activity-kind { color: #6d28d9; }
+.activity-label { font-weight: 600; }
+.activity-detail { color: var(--ink-soft); }

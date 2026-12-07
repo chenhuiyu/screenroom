@@ -1,5 +1,19 @@
 # ScreenRoom — deploy guide (Cloudflare Pages, free tier)
 
+Status 2026-12-07 ~21:50 SGT: **Real LLM interviewer + live peer call** —
+pushed to `main` (commit `[NEW]`, 171 files), Cloudflare auto-deploy:
+`llm-interviewer.js` (adaptive follow-ups + LLM rubric scoring with quoted
+evidence, heuristic stays as labelled fallback), `network-graph.js` trace
+step 5 now a real peer call through the runtime with the consent card,
+`activity.js` live feed. Tests screenroom **107/107**, Tidewhistle 34/34,
+`check_partner` live both ways clean. See STATUS.md milestone.
+
+Status 2026-12-07 ~21:30 SGT: **Award version LIVE** — pushed to `main`
+(commit `4806ddf1672257ec815f9c8cc7a4223bff508b6b`, 166 files), Cloudflare
+auto-deploy verified: demo mode + network graph on
+https://screenroom-5br.pages.dev/, Tidewhistle Workspace copy on
+https://tidewhistle-guesthouse.pages.dev/. See STATUS.md "拿奖版" milestone.
+
 Status 2026-12-07 ~21:00 SGT: **LIVE on Cloudflare Pages** — ScreenRoom
 https://screenroom-5br.pages.dev/ and Tidewhistle
 https://tidewhistle-guesthouse.pages.dev/ (both verified rendering by the

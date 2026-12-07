@@ -16,11 +16,20 @@
 //   interview space). Its visible label is derived from the peer id in
 //   links.json plus the generic "Workspace" descriptor; the stale label in
 //   the network JSON's link_labels is deliberately not used.
+// - Step 5 is a REAL cross-site call, not a description of one: at Play time
+//   runTrace drives the live assistant engine (window.__nsweb.engine.run),
+//   which asks the peer tool only after the visitor allows it on the consent
+//   card in the chat. With no engine or no key, step 5 says so honestly
+//   instead of fabricating a reply.
 //
 // Pure logic (testable in plain Node, no DOM, no fetch):
 //   buildGraphData(manifest, links, networkJson) -> { nodes, edges }
 //   buildTraceSteps(manifest, state) -> [step, ...]
 //   peerLabelFromId(peerId) -> string
+//   runLivePeerStep({ runTurn, engine, requestText, onEvent }) -> Promise<result>
+//   peerStepReceived(result) -> what step 5 shows in its "Came back" box
+
+import { createActivityFeed, renderActivityFeed } from "./activity.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const VIEW_W = 640;
@@ -33,6 +42,117 @@ const DEMO_CANDIDATE = "Demo Candidate";
 export function peerLabelFromId(peerId) {
   const first = String(peerId || "").split("_")[0] || "peer";
   return first.charAt(0).toUpperCase() + first.slice(1) + " Workspace";
+}
+
+// ---- live peer step (step 5) ----------------------------------------------
+
+// The request step 5 sends to the peer site: dates + headcount only, no PII —
+// the same request the one-click demo flow sends. Under the 140 characters
+// the consent card shows.
+export const PEER_REQUEST_TEXT =
+  "What desks and interview rooms do you have free on Dec 18 for 1 person, and what do they cost?";
+
+export const PEER_UNAVAILABLE_REASON =
+  "The assistant engine is not running in this browser, so the peer site cannot be called from this panel. Ask the assistant in the chat below instead — it makes the same call.";
+
+export const PEER_NEEDS_KEY_REASON =
+  "The assistant needs your AI provider key before it can ask the peer site. Add one in AI model settings below, then run the trace again.";
+
+export const PEER_CONSENT_NOTE =
+  "Look for the consent card in the chat below and allow it — the call only happens after you agree.";
+
+export const PEER_WAITING_NOTE = `Waiting for your consent in the chat… ${PEER_CONSENT_NOTE}`;
+
+const PEER_REPLY_LIMIT = 600;
+
+function defaultEngine() {
+  if (typeof window === "undefined") return undefined;
+  return window.__nsweb && window.__nsweb.engine ? window.__nsweb.engine : undefined;
+}
+
+function engineHasKey(engine) {
+  if (!engine) return false;
+  return (
+    (engine.byokKey && engine.byokKey !== "demo") ||
+    engine.mockLLM === true ||
+    engine.publisherFundedLLM === true
+  );
+}
+
+/**
+ * Ask the peer site about the onsite day through the real assistant engine.
+ * Pure and injectable: the browser default is window.__nsweb.engine.run
+ * (runtime/index.js exposes window.__nsweb = { engine, trace }); tests pass
+ * a stub runTurn and/or a stub engine. Nothing is fabricated: every outcome
+ * is the real one — a live reply, or an honest reason it did not happen.
+ *
+ * :param runTurn: (text) => Promise<reply text>. Defaults to the live engine's run.
+ * :param engine: the assistant engine, for the key check. Defaults to window.__nsweb.engine.
+ *   When runTurn is injected without an engine (tests), the key check is skipped.
+ * :param requestText: what to ask the peer. Defaults to PEER_REQUEST_TEXT.
+ * :param onEvent: (kind, label, detail) => void, called when the call starts.
+ * :return: { status: "live", reply, consent } on a real answer;
+ *   { status: "unavailable"|"needs-key"|"declined"|"error", reason } otherwise.
+ *   "declined" covers both a rejected runTurn and a reply that says the
+ *   visitor declined to contact the peer (the runtime returns that as a tool
+ *   result, not a throw — see runtime/runner.js dispatchToolCall).
+ */
+export async function runLivePeerStep({ runTurn, engine, requestText = PEER_REQUEST_TEXT, onEvent } = {}) {
+  const resolvedEngine = engine !== undefined ? engine : defaultEngine();
+  const call =
+    typeof runTurn === "function"
+      ? runTurn
+      : resolvedEngine && typeof resolvedEngine.run === "function"
+        ? (text) => resolvedEngine.run(text)
+        : null;
+  if (typeof call !== "function") {
+    return { status: "unavailable", reason: PEER_UNAVAILABLE_REASON };
+  }
+  if (resolvedEngine && !engineHasKey(resolvedEngine)) {
+    return { status: "needs-key", reason: PEER_NEEDS_KEY_REASON };
+  }
+  const request = requestText || PEER_REQUEST_TEXT;
+  if (typeof onEvent === "function") onEvent("peer", "Asking Tidewhistle Workspace…", request);
+  let reply;
+  try {
+    reply = await call(request);
+  } catch (err) {
+    const message = (err && err.message) || String(err || "The peer call failed.");
+    if (/declin/i.test(message)) return { status: "declined", reason: message };
+    return { status: "error", reason: message };
+  }
+  const text =
+    typeof reply === "string"
+      ? reply
+      : reply && typeof reply.text === "string"
+        ? reply.text
+        : String(reply ?? "");
+  if (/declined to (contact|send)/i.test(text)) {
+    return { status: "declined", reason: text };
+  }
+  return { status: "live", reply: text, consent: "visitor allowed on the card in the chat" };
+}
+
+/**
+ * What step 5 shows in its "Came back" box for a runLivePeerStep result.
+ * A live reply is shown verbatim, truncated to ~600 characters with a note;
+ * every other outcome shows its honest status and reason, nothing invented.
+ */
+export function peerStepReceived(result) {
+  if (!result) {
+    return { live: false, status: "error", reason: "The peer call returned nothing." };
+  }
+  if (result.status === "live") {
+    const reply = result.reply || "";
+    const truncated = reply.length > PEER_REPLY_LIMIT;
+    return {
+      live: true,
+      consent: result.consent || "visitor allowed on the card in the chat",
+      reply: truncated ? reply.slice(0, PEER_REPLY_LIMIT) : reply,
+      ...(truncated ? { note: `Reply shown verbatim, truncated to ${PEER_REPLY_LIMIT} characters.` } : {}),
+    };
+  }
+  return { live: false, status: result.status, reason: result.reason };
 }
 
 function networkNameOf(manifest) {
@@ -255,16 +375,17 @@ export function buildTraceSteps(manifest, state) {
       id: "peer-onsite",
       title: "Ask the peer site about the onsite day",
       tool: "delegate to peer site  →  tidewhistle peer agent",
+      live: true,
+      runRequest: PEER_REQUEST_TEXT,
       sent: {
         peer: peerUrl || "(peer URL from links.json)",
-        request:
-          "A desk or interview room for the onsite interview day — what is free, and how do we book it?",
+        request: PEER_REQUEST_TEXT,
       },
       received: {
-        note: "Not run in this panel. In live chat the coordinator asks the peer site only after the visitor agrees.",
+        note: "Runs live when you press Play — the assistant asks the peer site after you allow it on the consent card in the chat below. No reply is shown here until that call really happens.",
       },
       explanation:
-        "For the onsite day itself, the candidate needs a desk or interview room. The coordinator can ask the peer site's agent — only after the visitor agrees.",
+        "For the onsite day itself, the candidate needs a desk or interview room. The coordinator asks the peer site's agent — only after the visitor agrees on the consent card in the chat.",
     },
   ];
   return steps;
@@ -443,6 +564,7 @@ async function boot() {
   renderGraph(graphHost, buildGraphData(manifest, links, networkJson));
 
   const stepsHost = el("div", null, "trace-steps");
+  const feedHost = el("div", null, "trace-activity");
   const playBtn = el("button", "▶ Play the trace", "trace-play");
   playBtn.type = "button";
   const againBtn = el("button", "Run again", "trace-again");
@@ -453,6 +575,7 @@ async function boot() {
     playBtn,
     againBtn,
     stepsHost,
+    feedHost,
   );
 
   let playing = false;
@@ -462,9 +585,12 @@ async function boot() {
     playBtn.hidden = true;
     againBtn.hidden = true;
     stepsHost.replaceChildren();
+    // Fresh feed per run; the peer step logs into it as the call happens.
+    const feed = createActivityFeed();
+    renderActivityFeed(feedHost, feed);
     const steps = buildTraceSteps(manifest, liveState());
     let i = 0;
-    const showNext = () => {
+    const showNext = async () => {
       if (i >= steps.length) {
         playing = false;
         againBtn.hidden = false;
@@ -472,8 +598,25 @@ async function boot() {
       }
       const step = steps[i];
       if (step.id === "check-booking") step.received = liveCheckResult(step);
-      renderStep(stepsHost, step);
+      const { recv } = renderStep(stepsHost, step);
       i += 1;
+      if (step.id === "peer-onsite") {
+        // Step 5 is a real call through the live assistant engine, not a
+        // canned payload. The consent card appears in the chat; the call only
+        // happens after the visitor allows it there.
+        recv.textContent = pretty({ note: PEER_WAITING_NOTE });
+        const result = await runLivePeerStep({
+          requestText: step.runRequest,
+          onEvent: (kind, label, detail) => feed.log(kind, label, detail),
+        });
+        step.received = peerStepReceived(result);
+        recv.textContent = pretty(step.received);
+        if (result.status === "live") {
+          feed.log("peer", "Tidewhistle Workspace answered", "Live reply from the peer site, shown in step 5.");
+        } else {
+          feed.log("peer", `Peer step: ${result.status}`, result.reason);
+        }
+      }
       window.setTimeout(showNext, 500);
     };
     showNext();

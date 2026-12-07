@@ -194,12 +194,17 @@ test("trace: step 4 has no check payload when there is no free slot", () => {
   assert.equal(step4.checkArgs, null);
 });
 
-test("trace: peer step asks for a desk / interview room, from the manifest peer URL", () => {
+test("trace: peer step is live — it carries the real request and no fabricated reply", () => {
   const steps = buildTraceSteps(MANIFEST, STATE);
   const step5 = steps.find((s) => s.id === "peer-onsite");
   assert.equal(step5.sent.peer, "https://peer.example.dev/tidewhistle_workspace");
-  assert.match(step5.sent.request, /desk or interview room/);
-  assert.match(step5.received.note, /Not run in this panel/);
+  assert.equal(step5.live, true);
+  assert.equal(step5.runRequest, "What desks and interview rooms do you have free on Dec 18 for 1 person, and what do they cost?");
+  assert.equal(step5.sent.request, step5.runRequest);
+  assert.match(step5.received.note, /Runs live when you press Play/);
+  assert.doesNotMatch(JSON.stringify(step5.received), /Not run in this panel/);
+  // No fabricated payload: nothing in the step claims a peer answer yet.
+  assert.equal(step5.received.reply, undefined);
 });
 
 test("trace: steps are ordered 1-5 and every step has a title, tool and explanation", () => {

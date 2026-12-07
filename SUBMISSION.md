@@ -33,9 +33,9 @@ or personal data visible in any shot. Save them under `docs/screenshots/`
 them to DevPost.
 
 - [TODO — Yvette: screenshot 1] `docs/screenshots/01-hero-roles.png` — home page + open roles
-- [TODO — Yvette: screenshot 2] `docs/screenshots/02-demo-mode.png` — one-click demo mid-run, transcript + draft scores
+- [TODO — Yvette: screenshot 2] `docs/screenshots/02-demo-mode.png` — one-click demo mid-run with a key set: transcript + LLM rubric scores with quoted evidence + live activity feed
 - [TODO — Yvette: screenshot 3] `docs/screenshots/03-dashboard.png` — dashboard with score gauges + side-by-side comparison
-- [TODO — Yvette: screenshot 4] `docs/screenshots/04-network-trace.png` — agent network graph + trace panel
+- [TODO — Yvette: screenshot 4] `docs/screenshots/04-network-trace.png` — agent network graph + trace panel, step 5 showing the live peer reply
 - [TODO — Yvette: screenshot 5] `docs/screenshots/05-consent-card.png` — peer consent card before the workspace call
 
 ## Text description (paste into DevPost)
@@ -63,14 +63,23 @@ irreversible happens.
 Judges can see the whole flow in 60 seconds without typing: the one-click
 demo plays a full screen for one of three fictional candidates (Maya Rao →
 Strong yes, Jordan Lee → Yes, Sam Patel → No), scoring each answer live and
-ending with the labelled demo verdict. The recruiter dashboard shows every
+ending with the labelled demo verdict. With a key configured in AI model
+settings, the demo runs on the real LLM interviewer instead: it asks adaptive
+follow-up questions grounded in each answer and scores every answer against
+the rubric with evidence quoted from the answer, while a live activity feed
+shows the agent working — tool calls, rubric dimensions being checked, scores
+as they land. Without a key it falls back to the labelled heuristic scorer,
+so the demo always runs. The recruiter dashboard shows every
 scored screen with an overall-score ring and per-dimension gauges, filters by
 verdict, compares candidates side by side, and downloads a candidate's
 summary as a Markdown report. The agent network itself is visible on the
 page: an interactive graph drawn from the real manifest and network files,
 plus a step-by-step trace that shows an outside agent discovering ScreenRoom
 from its public manifest, listing roles, and checking screen status with the
-real calls on screen.
+real calls on screen — and the trace's last step is a genuine cross-site
+call: it drives the real agent network, the visitor approves it on a consent
+card, and the Tidewhistle Workspace network answers with its real free desks
+and prices.
 
 And because it is an open agentic website, the screen is not locked inside
 this page. Any other agent on the web can discover ScreenRoom from its public

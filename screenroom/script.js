@@ -5,6 +5,9 @@
 // summary survives a reload; the demo can be reset from the page.
 import { COMPANY, ROLES, RUBRIC, QUESTIONS, allQuestions, slotsFor, computeSummary, nextStepQuestions } from "./data.js";
 import { buildSummaryFromAnswers, heuristicDraftScore } from "./scoring.js";
+import { resolveLlmSetup, buildInterviewerFromTab } from "./llm-interviewer.js";
+import { loadTabByokSetup } from "./runtime/byok.js";
+import { createActivityFeed, renderActivityFeed } from "./activity.js";
 
 /**
  * Render a scored summary as a Markdown report, for the dashboard's
@@ -19,7 +22,9 @@ export function summaryToMarkdown(s) {
     `- Scored: ${s.scoredAt || "—"}`,
     s.scoredBy === "heuristic-demo"
       ? `- Scored by: demo heuristic scorer — not an LLM judgement and not a hiring decision.`
-      : s.scoredBy
+      : s.scoredBy === "llm-rubric"
+        ? `- Scored by: ${s.scoredByNote || "LLM rubric score — scored against the published rubric. Not a hiring decision."}`
+        : s.scoredBy
         ? `- Scored by: ${s.scoredBy} — ${s.scoredByNote || "not an LLM judgement and not a hiring decision."}`
         : `- Scored by: LLM scorer`,
     ``,
@@ -546,6 +551,54 @@ export class App {
         if (!result.ok) box.append(App.element("p", result.reason, "muted"));
       });
       box.append(scoreButton);
+      // Second button, only when an LLM key is configured in this tab: score
+      // the same finished screen with the real interviewer, one rubric-scored
+      // LLM call per answer, with a live activity feed underneath. The setup
+      // read is guarded: when it cannot be read (e.g. Node tests with a
+      // stubbed localStorage) only the heuristic button shows, as before.
+      let llmSetup = null;
+      try {
+        llmSetup = resolveLlmSetup({ tabSetup: loadTabByokSetup(), manifest: null });
+      } catch {
+        llmSetup = null;
+      }
+      if (llmSetup && llmSetup.available) {
+        const llmButton = App.element("button", "Score with LLM rubric", "btn-primary");
+        llmButton.type = "button";
+        llmButton.addEventListener("click", async () => {
+          llmButton.disabled = true;
+          const feed = createActivityFeed();
+          const feedBox = App.element("div", undefined, "tracker-activity");
+          box.append(feedBox);
+          renderActivityFeed(feedBox, feed);
+          feed.log("llm-call", `Scoring ${screen.candidateName}'s screen with ${llmSetup.model}…`, llmSetup.providerLabel);
+          const interviewer = await buildInterviewerFromTab();
+          if (!interviewer) {
+            box.append(App.element("p", "Could not start the LLM scorer: no key or router found. Add a key in ⚙ AI model settings and try again.", "muted"));
+            llmButton.disabled = false;
+            return;
+          }
+          const summary = await interviewer.scoreScreen({
+            app: this,
+            screen,
+            onActivity: (kind, label, detail) => feed.log(kind, label, detail),
+          });
+          if (summary && summary.ok === false) {
+            box.append(App.element("p", summary.reason || "The LLM scorer could not save a summary.", "muted"));
+            llmButton.disabled = false;
+            return;
+          }
+          feed.log("note", "Summary saved", `Overall ${summary.overallScore} / 5 — ${summary.recommendation}.`);
+          // Saving re-rendered the tracker (and wiped the feed box), so
+          // re-render and re-attach the feed under it.
+          this.renderTracker();
+          const trackerBox = document.querySelector("#screen-tracker");
+          const keptFeed = App.element("div", undefined, "tracker-activity");
+          trackerBox.append(keptFeed);
+          renderActivityFeed(keptFeed, feed);
+        });
+        box.append(llmButton);
+      }
     }
   }
 

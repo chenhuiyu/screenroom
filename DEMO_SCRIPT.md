@@ -36,7 +36,11 @@ What it needs:
       or **Connect with Otari**). The key stays in your browser; nothing
       about it is shown on screen. **Gemini: set the Model field to
       `gemini-3.5-flash-lite`** — the preset `models/gemini-3.8-flash`
-      returns 503 (see `screenroom/LLM_SETUP.md`).
+      returns 503 (see `screenroom/LLM_SETUP.md`). **With a key, the
+      one-click demo runs the real LLM interviewer** (adaptive follow-ups +
+      LLM rubric scores + live activity feed) — record that version, not
+      the no-key heuristic one; without a key the demo falls back to the
+      labelled heuristic scorer.
 - [ ] Optional visual aid: have the Tidewhistle Workspace site open in a
       second tab to show it is a separate site. The peer call itself runs
       inside the ScreenRoom tab — no second tab is needed for it.
@@ -68,7 +72,10 @@ scores, then cut to the finished verdict: Strong yes, 4.8.)
 > five questions, a draft score after each answer, and the rubric verdict at
 > the end. Maya is a Strong yes. Jordan lands a Yes, Sam a No — the rubric
 > actually separates them, and every demo verdict is labelled as a demo score,
-> not a hiring decision."
+> not a hiring decision. With a key set, this same demo runs on the real LLM
+> interviewer instead: it asks a follow-up when an answer is too thin, and
+> scores every answer against the rubric quoting the candidate's own words —
+> watch the activity feed on the side and you can see it working."
 
 ### 0:38–0:58 — The recruiter dashboard
 
@@ -89,7 +96,10 @@ peer node. Press "Play the trace" and let two steps appear.)
 > "Five agents run this site, and the graph is drawn from the real manifest
 > and network files — not a screenshot. Press play and you watch an outside
 > agent discover ScreenRoom from its public manifest, list the open roles,
-> and check a screen's status, step by step, with the real calls on screen."
+> and check a screen's status, step by step, with the real calls on screen.
+> The last step is a live cross-site call: it asks the Tidewhistle Workspace
+> network what desks are free — watch for the consent card in the chat, I
+> allow it, and the workspace's real answer comes back into the trace."
 
 ### 1:22–1:50 — The peer call + why it matters
 

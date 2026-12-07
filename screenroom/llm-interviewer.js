@@ -1,0 +1,354 @@
+// llm-interviewer.js — the REAL LLM interviewer for ScreenRoom's page-level flows.
+//
+// The agent network (chat path) already scores through the LLM. This module is
+// the same interviewer for the page itself: the one-click demo (demo-mode.js)
+// and the tracker's "Score with LLM rubric" button (script.js). It never sees a
+// key value: resolveLlmSetup returns availability, router, model and a provider
+// label only — the key stays with the LlmClient, which sends it only to the
+// configured router as an Authorization header. No key is ever logged or
+// returned here.
+//
+// Two failure rules, by design:
+// - askFollowUp never throws: on any LLM or parse failure it returns
+//   { needed: false, reason: "follow-up skipped (LLM error)", error: true }.
+// - scoreAnswer throws on parse/validation failure, so the caller can fall
+//   back to the heuristic draft scorer for that answer only (scoreScreen
+//   does this); a screen is never left unscored because the LLM errored.
+import { RUBRIC, allQuestions } from "./data.js";
+import { heuristicDraftScore } from "./scoring.js";
+import { loadTabByokSetup } from "./runtime/byok.js";
+
+/** Scored-by value saved on summaries the LLM rubric path produces. */
+export const LLM_SCORED_BY = "llm-rubric";
+
+export const LLM_SCORED_BY_NOTE = (model) =>
+  `LLM rubric score — scored by ${model} against the published rubric, with evidence quoted from the answers. Not a hiring decision.`;
+
+const GEMINI_ROUTER_HOST = "generativelanguage.googleapis.com";
+const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_MODEL = "alibaba/qwen3.8-flash";
+
+function hostOf(url) {
+  try {
+    return new URL(String(url || "")).host;
+  } catch {
+    return "";
+  }
+}
+
+export function providerLabelForHost(host) {
+  if (!host) return "LLM provider";
+  if (host === GEMINI_ROUTER_HOST) return "Google AI Studio";
+  if (host === "api.otari.ai") return "Otari";
+  if (host === "eu.api.otari.ai") return "Otari EU";
+  return host;
+}
+
+/**
+ * Work out whether the LLM is usable from the tab's BYOK setup and the site
+ * manifest. Pure and testable: tabSetup is loadTabByokSetup() in the browser
+ * (tests pass objects); manifest is agent-manifest.json parsed (tests pass
+ * objects, the browser fetches it).
+ *
+ * :return: { available, baseUrl, model, providerLabel }. available is true
+ *   only when the key is non-empty and not the placeholder "demo". baseUrl
+ *   prefers the tab's router, then the manifest's llm_router.base_url.
+ *   model prefers the tab's model, then gemini-3.5-flash-lite on the Gemini
+ *   router, then alibaba/qwen3.8-flash (the Otari default). The key itself
+ *   is never returned.
+ */
+export function resolveLlmSetup({ tabSetup = {}, manifest = null } = {}) {
+  const key = String(tabSetup?.key || "").trim();
+  const available = key.length > 0 && key !== "demo";
+  const baseUrl =
+    String(tabSetup?.router || "").trim() || String(manifest?.llm_router?.base_url || "").trim();
+  const host = hostOf(baseUrl);
+  const model =
+    String(tabSetup?.model || "").trim() ||
+    (host === GEMINI_ROUTER_HOST ? GEMINI_DEFAULT_MODEL : DEFAULT_MODEL);
+  return { available, baseUrl, model, providerLabel: providerLabelForHost(host) };
+}
+
+/**
+ * Build the interviewer from this tab's BYOK setup, in the browser.
+ * Returns null when there is no usable key or no router — the caller then
+ * keeps the heuristic / human-calibration path. The key is read here and
+ * handed straight to LlmClient; it is never stored on the interviewer.
+ */
+export async function buildInterviewerFromTab() {
+  let tabSetup = {};
+  try {
+    tabSetup = loadTabByokSetup();
+  } catch {
+    tabSetup = {};
+  }
+  let manifest = null;
+  try {
+    if (typeof fetch === "function") {
+      const res = await fetch("./agent-manifest.json");
+      if (res.ok) manifest = await res.json();
+    }
+  } catch {
+    manifest = null;
+  }
+  const setup = resolveLlmSetup({ tabSetup, manifest });
+  if (!setup.available || !setup.baseUrl) return null;
+  const { LlmClient } = await import("./runtime/llm.js");
+  const client = new LlmClient({
+    baseUrl: setup.baseUrl,
+    apiKey: tabSetup.key,
+    trace: null,
+    mock: false,
+    publisherFunded: false,
+  });
+  return createInterviewer({ client, setup });
+}
+
+// ---- strict-JSON helpers ---------------------------------------------------
+
+function extractJsonObject(text) {
+  const raw = String(text || "");
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = fenced ? fenced[1] : raw;
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("LLM did not return JSON.");
+  try {
+    return JSON.parse(body.slice(start, end + 1));
+  } catch {
+    throw new Error("LLM returned invalid JSON.");
+  }
+}
+
+/** Case-insensitive, whitespace-normalised substring check for evidence quotes. */
+export function quoteInAnswer(quote, answer) {
+  const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const q = norm(quote);
+  return q.length > 0 && norm(answer).includes(q);
+}
+
+function dimBlock(dimId) {
+  const dim = RUBRIC.dimensions.find((d) => d.id === dimId);
+  if (!dim) return null;
+  const levels = Object.entries(dim.levels)
+    .map(([score, text]) => `${score} — ${text}`)
+    .join("; ");
+  return `- ${dim.id} (${dim.name}): ${dim.whatItMeasures} Levels: ${levels}`;
+}
+
+function rubricText(dimIds) {
+  return dimIds
+    .map(dimBlock)
+    .filter(Boolean)
+    .join("\n");
+}
+
+function dimName(dimId) {
+  return RUBRIC.dimensions.find((d) => d.id === dimId)?.name || dimId;
+}
+
+// ---- the interviewer -------------------------------------------------------
+
+/**
+ * Create the interviewer around a duck-typed client with chat({model, messages}).
+ * In the browser the client is a real LlmClient (see buildInterviewerFromTab);
+ * in tests it is a stub returning canned JSON. setup is resolveLlmSetup's
+ * return value ({ model, baseUrl, providerLabel }).
+ */
+export function createInterviewer({ client, setup }) {
+  if (!client || typeof client.chat !== "function") {
+    throw new Error("createInterviewer needs a client with a chat() method.");
+  }
+  const model = setup?.model || DEFAULT_MODEL;
+
+  async function callLlm(system, user) {
+    const result = await client.chat({
+      model,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    });
+    return String(result?.content || "");
+  }
+
+  /**
+   * Decide whether an answer is too thin to judge against the rubric
+   * dimensions it maps to. Never throws: on any LLM or parse failure it
+   * returns { needed: false, reason: "follow-up skipped (LLM error)", error: true }.
+   */
+  async function askFollowUp({ question, answer, rubricDims }) {
+    const q = typeof question === "string" ? { id: "", text: question, rubric: [] } : question || {};
+    const dims = Array.isArray(rubricDims) && rubricDims.length ? rubricDims : q.rubric || [];
+    try {
+      const content = await callLlm(
+        "You are the interviewer in a structured first-round screen for the Applied AI Engineer role at Meridian Labs. Reply with strict JSON only, no other text.",
+        `Decide whether the candidate's answer below is too thin to judge against the rubric dimensions it maps to. If it is too thin, write ONE short follow-up question grounded in a specific thin or vague part of the answer. If the answer is already specific enough to score, say so.
+
+Question: ${q.text || ""}
+Rubric dimensions this question maps to:
+${rubricText(dims) || "(none listed)"}
+
+Candidate's answer:
+"${String(answer || "")}"
+
+Reply with strict JSON only, no other text:
+{"needed": true|false, "followUp": "<one short question, or null>", "reason": "<one plain sentence; quote the thin or vague part of the answer>"}`,
+      );
+      const parsed = extractJsonObject(content);
+      const needed = parsed.needed === true;
+      const followUp = typeof parsed.followUp === "string" && parsed.followUp.trim() ? parsed.followUp.trim() : null;
+      const reason = typeof parsed.reason === "string" && parsed.reason.trim() ? parsed.reason.trim() : "";
+      if (needed && !followUp) {
+        return { needed: false, followUp: null, reason: reason || "follow-up skipped (no question returned)" };
+      }
+      return { needed, followUp: needed ? followUp : null, reason };
+    } catch {
+      return { needed: false, followUp: null, reason: "follow-up skipped (LLM error)", error: true };
+    }
+  }
+
+  /**
+   * Score ONE answer against ONLY the rubric dimensions mapped to its
+   * question, against the published rubric levels. Returns
+   * { scores, evidence, justifications, source: "llm" }.
+   * Throws an Error with a plain message on parse or validation failure —
+   * the caller falls back to the heuristic draft scorer for that answer.
+   */
+  async function scoreAnswer({ question, answer, followUp }) {
+    const q = typeof question === "string" ? { id: question, text: question, rubric: [] } : question || {};
+    const dims = (q.rubric || []).filter((id) => RUBRIC.dimensions.some((d) => d.id === id));
+    const answerText = String(answer || "");
+    const followUpBlock =
+      followUp && (followUp.question || followUp.answer)
+        ? `\nFollow-up asked: ${followUp.question || ""}\nCandidate's follow-up answer:\n"${followUp.answer || ""}"\n`
+        : "";
+    const content = await callLlm(
+      "You are scoring one answer from a structured first-round screen for the Applied AI Engineer role at Meridian Labs. Score only the listed dimensions, against the published rubric levels. Reply with strict JSON only, no other text.",
+      `Score this answer against ONLY the rubric dimensions listed below. For each dimension, quote the exact words from the answer that earned the score, and write one plain sentence saying why.
+
+Question: ${q.text || ""}
+Candidate's answer:
+"${answerText}"${followUpBlock}
+Rubric dimensions to score:
+${rubricText(dims) || "(none listed)"}
+
+Reply with strict JSON only, no other text:
+{"scores": {${dims.map((d) => `"${d}": 1`).join(", ")}}, "evidence": {${dims.map((d) => `"${d}": "<exact quote from the answer>"`).join(", ")}}, "justifications": {${dims.map((d) => `"${d}": "<one plain sentence>"`).join(", ")}}}`,
+    );
+    let parsed;
+    try {
+      parsed = extractJsonObject(content);
+    } catch {
+      throw new Error("LLM scoring failed: the model did not return valid JSON.");
+    }
+    const scores = {};
+    const evidence = {};
+    const justifications = {};
+    for (const dimId of dims) {
+      const value = parsed.scores?.[dimId];
+      if (!Number.isInteger(value) || value < 1 || value > 5) {
+        throw new Error(
+          `LLM scoring failed: invalid score for ${dimName(dimId)} (${JSON.stringify(value)} — expected a whole number from 1 to 5).`,
+        );
+      }
+      scores[dimId] = value;
+      const quote = typeof parsed.evidence?.[dimId] === "string" ? parsed.evidence[dimId].trim() : "";
+      const justification =
+        typeof parsed.justifications?.[dimId] === "string" ? parsed.justifications[dimId].trim() : "";
+      if (!quote) {
+        evidence[dimId] = "";
+        justifications[dimId] =
+          (justification ? `${justification} ` : "") + "(No evidence quote was given for this dimension.)";
+      } else if (!quoteInAnswer(quote, answerText)) {
+        evidence[dimId] = "";
+        justifications[dimId] =
+          (justification ? `${justification} ` : "") +
+          "(Evidence quote dropped: it does not appear in the answer.)";
+      } else {
+        evidence[dimId] = quote;
+        justifications[dimId] = justification;
+      }
+    }
+    return { scores, evidence, justifications, source: "llm" };
+  }
+
+  /**
+   * Score a finished 5-answer screen with the LLM, one scoreAnswer per
+   * answer, and save the summary through the app. Per-dimension means are
+   * taken across the answers that map to each dimension (the same
+   * aggregation as scoring.js buildSummaryFromAnswers), rounded to whole
+   * numbers. If scoreAnswer fails for one answer, that answer falls back to
+   * the heuristic draft scorer and its justifications say so; the screen is
+   * never left unscored because the LLM errored. Returns the saved summary
+   * (or the save refusal, { ok: false, reason }, when it cannot be saved).
+   * onActivity(kind, label, detail) is called for each LLM call and score,
+   * when given (the demo and tracker pass their activity feed's log).
+   */
+  async function scoreScreen({ app, screen, onActivity }) {
+    const activity = typeof onActivity === "function" ? onActivity : () => {};
+    const questions = allQuestions();
+    const qById = new Map(questions.map((qq) => [qq.id, qq]));
+    const perDimScores = {};
+    const perDimJustifications = {};
+    for (const dim of RUBRIC.dimensions) {
+      perDimScores[dim.id] = [];
+      perDimJustifications[dim.id] = [];
+    }
+    for (const ans of screen.answers || []) {
+      const baseId = String(ans.questionId || ans.question_id || "").split(":")[0];
+      const question = qById.get(baseId);
+      if (!question) continue;
+      const transcript = ans.transcript || "";
+      activity("llm-call", `Scoring ${baseId} with ${model}…`, "");
+      let result = null;
+      try {
+        result = await scoreAnswer({ question, answer: transcript });
+        activity("llm-call", `Scored ${baseId}`, "LLM call done");
+      } catch (err) {
+        activity("error", `LLM scoring failed for ${baseId} — heuristic fallback`, err.message);
+        const draft = heuristicDraftScore(transcript, baseId);
+        for (const dimId of question.rubric || []) {
+          if (!(dimId in perDimScores)) continue;
+          perDimScores[dimId].push(draft);
+          perDimJustifications[dimId].push(
+            `Heuristic fallback (LLM scoring failed): draft score ${draft}/5 from the page's heuristic scorer.`,
+          );
+        }
+        continue;
+      }
+      for (const dimId of question.rubric || []) {
+        if (!(dimId in perDimScores)) continue;
+        perDimScores[dimId].push(result.scores[dimId]);
+        const quote = result.evidence[dimId];
+        perDimJustifications[dimId].push(
+          quote ? `"${quote}" — ${result.justifications[dimId]}` : result.justifications[dimId],
+        );
+        activity("score", `${baseId} · ${dimName(dimId)}: ${result.scores[dimId]}/5`, quote || "");
+      }
+    }
+    const scores = {};
+    const justifications = {};
+    for (const dim of RUBRIC.dimensions) {
+      const list = perDimScores[dim.id];
+      if (list.length) {
+        scores[dim.id] = Math.min(5, Math.max(1, Math.round(list.reduce((a, b) => a + b, 0) / list.length)));
+        justifications[dim.id] = perDimJustifications[dim.id].join(" ");
+      } else {
+        scores[dim.id] = 3;
+        justifications[dim.id] = "No answer mapped to this dimension; defaulted to 3/5.";
+      }
+    }
+    const saved = app.saveScreenSummary({
+      screenId: screen.id,
+      scores,
+      justifications,
+      scoredBy: LLM_SCORED_BY,
+      scoredByNote: LLM_SCORED_BY_NOTE(model),
+    });
+    if (!saved.ok) return saved;
+    return saved.summary;
+  }
+
+  return { setup: { model, baseUrl: setup?.baseUrl || "", providerLabel: setup?.providerLabel || "" }, askFollowUp, scoreAnswer, scoreScreen };
+}

@@ -1,0 +1,406 @@
+// llm-interviewer.test.mjs — the real LLM interviewer for the page-level flows.
+// Stub client only, fake keys only ("otk_FAKE" / "AQ.__fake__" — obviously not
+// real). No live calls, no network, no real keys. Run: node --test tests/llm-interviewer.test.mjs
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { allQuestions } from "../data.js";
+
+function makeStorage() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+}
+
+globalThis.document = (await import("./stub_document.mjs")).StubDocument.fromHtml(
+  await readFile(new URL("../index.html", import.meta.url), "utf8"),
+  "https://screenroom-5br.pages.dev/",
+);
+globalThis.Option = (await import("./stub_option.mjs")).StubOption;
+globalThis.localStorage = makeStorage();
+const sessionStore = makeStorage();
+globalThis.sessionStorage = sessionStore;
+
+const { App } = await import("../script.js");
+const {
+  resolveLlmSetup,
+  buildInterviewerFromTab,
+  createInterviewer,
+} = await import("../llm-interviewer.js");
+const { runDemoScreen } = await import("../demo-mode.js");
+
+const OTARI_ROUTER = "https://api.otari.ai/api/v1";
+const GEMINI_ROUTER = "https://generativelanguage.googleapis.com/v1beta/openai";
+const FAKE_OTARI_KEY = "otk_FAKE";
+const FAKE_GEMINI_KEY = "AQ.__fake__";
+const MANIFEST = { llm_router: { base_url: OTARI_ROUTER } };
+
+/** A stub client: handler(messages) returns { content } or throws. */
+function stubClient(handler) {
+  return {
+    calls: [],
+    async chat({ model, messages }) {
+      this.calls.push({ model, messages });
+      return handler(messages);
+    },
+  };
+}
+
+function userText(messages) {
+  return messages.filter((m) => m.role === "user").map((m) => m.content).join("\n");
+}
+
+function freshApp() {
+  const app = new App();
+  app.resetDemo();
+  return app;
+}
+
+function startFiveAnswerScreen(app) {
+  const answers = [
+    "We built a support copilot from zero to one. The hardest trade-off was latency versus answer quality: we chose a smaller model with retrieval, which cut p95 from 4.2s to 1.1s.",
+    "I would use a two-stage design: embeddings for recall over ten million items, then a cross-encoder reranker. We measured recall@10 at 0.91 in the last launch.",
+    "We gate every model version on a held-out eval set of 500 cases and only ship when accuracy improves by at least 2 points with no regression on the safety slice.",
+    "A model got worse after a deploy: p95 doubled. I traced it to a stale embedding cache, rolled back, and added a monitor on embedding freshness.",
+    "I want this role because shipping LLM products is the work I enjoy, and in the first three months I want to own the eval harness.",
+  ];
+  const started = app.startScreen({ candidateName: "Test Candidate", roleId: "applied-ai-engineer" });
+  assert.equal(started.ok, true, started.reason);
+  for (const answer of answers) {
+    const submitted = app.submitAnswer({ answer, expectedVersion: app.version });
+    assert.equal(submitted.ok, true, submitted.reason);
+  }
+  return app.currentScreen();
+}
+
+/** Score stub: canned per-question scores with evidence quoted from the answers. */
+function scoringStubClient({ failQuestion = null } = {}) {
+  const byFragment = [
+    ["zero to one", { technical_depth: 4, communication: 5 }, { technical_depth: "cut p95 from 4.2s to 1.1s", communication: "we chose a smaller model with retrieval" }],
+    ["ten million", { technical_depth: 3, problem_solving: 4 }, { technical_depth: "embeddings for recall", problem_solving: "recall@10 at 0.91" }],
+    ["evals to decide", { technical_depth: 5, problem_solving: 3 }, { technical_depth: "held-out eval set of 500 cases", problem_solving: "accuracy improves by at least 2 points" }],
+    ["worse in production", { problem_solving: 4, communication: 4 }, { problem_solving: "traced it to a stale embedding cache", communication: "rolled back, and added a monitor" }],
+    ["why this role", { motivation_fit: 5 }, { motivation_fit: "in the first three months I want to own the eval harness" }],
+  ];
+  return stubClient((messages) => {
+    const text = userText(messages);
+    for (const [fragment, scores, evidence] of byFragment) {
+      if (text.includes(fragment)) {
+        if (failQuestion === fragment) throw new Error("simulated LLM outage");
+        const justifications = Object.fromEntries(
+          Object.keys(scores).map((dim) => [dim, `Scored ${scores[dim]}/5 from the quoted evidence.`]),
+        );
+        return { content: JSON.stringify({ scores, evidence, justifications }) };
+      }
+    }
+    throw new Error(`stub has no scores for this question: ${text.slice(0, 80)}`);
+  });
+}
+
+// ---- resolveLlmSetup -------------------------------------------------------
+
+test("setup: Gemini router + no model -> gemini-3.5-flash-lite, Google AI Studio", () => {
+  const setup = resolveLlmSetup({
+    tabSetup: { key: FAKE_GEMINI_KEY, router: GEMINI_ROUTER, model: "" },
+    manifest: MANIFEST,
+  });
+  assert.equal(setup.available, true);
+  assert.equal(setup.baseUrl, GEMINI_ROUTER);
+  assert.equal(setup.model, "gemini-3.5-flash-lite");
+  assert.equal(setup.providerLabel, "Google AI Studio");
+  assert.equal("key" in setup, false, "the key must never be returned");
+});
+
+test("setup: Otari default from the manifest when the tab has no router or model", () => {
+  const setup = resolveLlmSetup({
+    tabSetup: { key: FAKE_OTARI_KEY, router: "", model: "" },
+    manifest: MANIFEST,
+  });
+  assert.equal(setup.available, true);
+  assert.equal(setup.baseUrl, OTARI_ROUTER);
+  assert.equal(setup.model, "alibaba/qwen3.8-flash");
+  assert.equal(setup.providerLabel, "Otari");
+});
+
+test("setup: no key -> not available; placeholder demo key -> not available", () => {
+  assert.equal(resolveLlmSetup({ tabSetup: { key: "", router: OTARI_ROUTER, model: "" }, manifest: MANIFEST }).available, false);
+  assert.equal(resolveLlmSetup({ tabSetup: { key: "demo", router: OTARI_ROUTER, model: "" }, manifest: MANIFEST }).available, false);
+  assert.equal(resolveLlmSetup({ tabSetup: {}, manifest: MANIFEST }).available, false);
+});
+
+test("setup: tab router overrides the manifest; tab model wins over the default", () => {
+  const setup = resolveLlmSetup({
+    tabSetup: { key: FAKE_OTARI_KEY, router: "https://eu.api.otari.ai/api/v1", model: "openai/gpt-oss-120b" },
+    manifest: MANIFEST,
+  });
+  assert.equal(setup.baseUrl, "https://eu.api.otari.ai/api/v1");
+  assert.equal(setup.model, "openai/gpt-oss-120b");
+  assert.equal(setup.providerLabel, "Otari EU");
+});
+
+test("setup: unknown router host is labelled with the host itself", () => {
+  const setup = resolveLlmSetup({
+    tabSetup: { key: FAKE_OTARI_KEY, router: "https://llm.example.com/v1", model: "" },
+    manifest: null,
+  });
+  assert.equal(setup.available, true);
+  assert.equal(setup.providerLabel, "llm.example.com");
+  assert.equal(setup.model, "alibaba/qwen3.8-flash");
+});
+
+// ---- buildInterviewerFromTab ----------------------------------------------
+
+test("buildInterviewerFromTab: fake tab key + manifest -> interviewer; no key -> null", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => MANIFEST });
+  try {
+    sessionStore.setItem("nsweb-byok-tab-key", FAKE_OTARI_KEY);
+    sessionStore.setItem("nsweb-byok-router", "");
+    sessionStore.setItem("nsweb-byok-model", "");
+    const built = await buildInterviewerFromTab();
+    assert.ok(built, "expected an interviewer with a fake key");
+    assert.equal(built.setup.model, "alibaba/qwen3.8-flash");
+    assert.equal(built.setup.providerLabel, "Otari");
+    assert.equal(built.setup.baseUrl, OTARI_ROUTER);
+    assert.equal("key" in built.setup, false, "the key must never be stored on the interviewer");
+
+    sessionStore.setItem("nsweb-byok-tab-key", "");
+    assert.equal(await buildInterviewerFromTab(), null, "no key must give null, not a client");
+  } finally {
+    globalThis.fetch = realFetch;
+    sessionStore.removeItem("nsweb-byok-tab-key");
+    sessionStore.removeItem("nsweb-byok-router");
+    sessionStore.removeItem("nsweb-byok-model");
+  }
+});
+
+// ---- askFollowUp -----------------------------------------------------------
+
+test("askFollowUp: thin answer -> one follow-up grounded in the thin part", async () => {
+  const client = stubClient(() =>
+    ({ content: JSON.stringify({ needed: true, followUp: "What did you measure to know that trade-off was the right call?", reason: "The answer says 'we chose a smaller model' but never says what was measured." }) }),
+  );
+  const interviewer = createInterviewer({ client, setup: { model: "alibaba/qwen3.8-flash" } });
+  const questions = allQuestions();
+  const result = await interviewer.askFollowUp({
+    question: questions[0],
+    answer: "We chose a smaller model.",
+    rubricDims: questions[0].rubric,
+  });
+  assert.equal(result.needed, true);
+  assert.equal(result.followUp, "What did you measure to know that trade-off was the right call?");
+  assert.match(result.reason, /never says what was measured/);
+});
+
+test("askFollowUp: specific answer -> not needed", async () => {
+  const client = stubClient(() =>
+    ({ content: JSON.stringify({ needed: false, followUp: null, reason: "The answer names the trade-off, the measurement and the result." }) }),
+  );
+  const interviewer = createInterviewer({ client, setup: { model: "alibaba/qwen3.8-flash" } });
+  const result = await interviewer.askFollowUp({
+    question: allQuestions()[0],
+    answer: "We chose a smaller model with retrieval, which cut p95 from 4.2s to 1.1s.",
+    rubricDims: allQuestions()[0].rubric,
+  });
+  assert.equal(result.needed, false);
+  assert.equal(result.followUp, null);
+});
+
+test("askFollowUp: LLM error or bad JSON -> skipped, never throws", async () => {
+  const throwing = createInterviewer({
+    client: stubClient(() => { throw new Error("network down"); }),
+    setup: { model: "alibaba/qwen3.8-flash" },
+  });
+  const badJson = createInterviewer({
+    client: stubClient(() => ({ content: "not json at all" })),
+    setup: { model: "alibaba/qwen3.8-flash" },
+  });
+  for (const interviewer of [throwing, badJson]) {
+    const result = await interviewer.askFollowUp({
+      question: allQuestions()[0],
+      answer: "Something thin.",
+      rubricDims: allQuestions()[0].rubric,
+    });
+    assert.deepEqual(result, { needed: false, followUp: null, reason: "follow-up skipped (LLM error)", error: true });
+  }
+});
+
+// ---- scoreAnswer -----------------------------------------------------------
+
+test("scoreAnswer: scores only the question's dimensions, with evidence and source llm", async () => {
+  const interviewer = createInterviewer({ client: scoringStubClient(), setup: { model: "alibaba/qwen3.8-flash" } });
+  const questions = allQuestions();
+  const result = await interviewer.scoreAnswer({
+    question: questions[0],
+    answer: "We built a support copilot from zero to one. The hardest trade-off was latency versus answer quality: we chose a smaller model with retrieval, which cut p95 from 4.2s to 1.1s.",
+  });
+  assert.deepEqual(Object.keys(result.scores).sort(), ["communication", "technical_depth"]);
+  assert.equal(result.scores.technical_depth, 4);
+  assert.equal(result.scores.communication, 5);
+  assert.equal(result.evidence.technical_depth, "cut p95 from 4.2s to 1.1s");
+  assert.equal(result.source, "llm");
+  assert.equal(typeof result.justifications.technical_depth, "string");
+});
+
+test("scoreAnswer: bad score rejected -> throws", async () => {
+  const interviewer = createInterviewer({
+    client: stubClient(() =>
+      ({ content: JSON.stringify({ scores: { technical_depth: 7, communication: 3 }, evidence: {}, justifications: {} }) }),
+    ),
+    setup: { model: "alibaba/qwen3.8-flash" },
+  });
+  await assert.rejects(
+    () => interviewer.scoreAnswer({ question: allQuestions()[0], answer: "An answer with numbers 42." }),
+    /invalid score for Technical depth/,
+  );
+});
+
+test("scoreAnswer: evidence quote not in the answer -> dropped and noted", async () => {
+  const interviewer = createInterviewer({
+    client: stubClient(() =>
+      ({ content: JSON.stringify({
+        scores: { technical_depth: 4, communication: 3 },
+        evidence: { technical_depth: "a claim the candidate never made", communication: "we chose a smaller model" },
+        justifications: { technical_depth: "Precise reasoning.", communication: "Clear enough." },
+      }) }),
+    ),
+    setup: { model: "alibaba/qwen3.8-flash" },
+  });
+  const result = await interviewer.scoreAnswer({
+    question: allQuestions()[0],
+    answer: "We chose a smaller model with retrieval.",
+  });
+  assert.equal(result.scores.technical_depth, 4, "the score stands; only the quote is dropped");
+  assert.equal(result.evidence.technical_depth, "");
+  assert.match(result.justifications.technical_depth, /Evidence quote dropped/);
+  assert.equal(result.evidence.communication, "we chose a smaller model");
+});
+
+test("scoreAnswer: invalid JSON -> throws (caller falls back)", async () => {
+  const interviewer = createInterviewer({
+    client: stubClient(() => ({ content: "```json\n{not json\n```" })),
+    setup: { model: "alibaba/qwen3.8-flash" },
+  });
+  await assert.rejects(
+    () => interviewer.scoreAnswer({ question: allQuestions()[0], answer: "Some answer." }),
+    /did not return valid JSON/,
+  );
+});
+
+// ---- scoreScreen -----------------------------------------------------------
+
+test("scoreScreen: aggregates per-dimension means, rounds, saves as llm-rubric", async () => {
+  const app = freshApp();
+  const screen = startFiveAnswerScreen(app);
+  const events = [];
+  const interviewer = createInterviewer({ client: scoringStubClient(), setup: { model: "alibaba/qwen3.8-flash", baseUrl: OTARI_ROUTER, providerLabel: "Otari" } });
+  const summary = await interviewer.scoreScreen({ app, screen, onActivity: (kind, label, detail) => events.push({ kind, label, detail }) });
+  assert.equal(summary.ok, undefined, "a successful scoreScreen returns the summary, not a refusal");
+  assert.equal(summary.scoredBy, "llm-rubric");
+  assert.match(summary.scoredByNote, /scored by alibaba\/qwen3\.8-flash against the published rubric/);
+  assert.match(summary.scoredByNote, /Not a hiring decision/);
+  // technical_depth (4+3+5)/3 = 4.0; problem_solving (4+3+4)/3 = 3.67 -> 4;
+  // communication (5+4)/2 = 4.5 -> 5; motivation_fit 5. Overall 4.5 -> Strong yes.
+  assert.equal(summary.dimensionScores.technical_depth.score, 4);
+  assert.equal(summary.dimensionScores.problem_solving.score, 4);
+  assert.equal(summary.dimensionScores.communication.score, 5);
+  assert.equal(summary.dimensionScores.motivation_fit.score, 5);
+  assert.equal(summary.overallScore, 4.5);
+  assert.equal(summary.recommendation, "Strong yes");
+  assert.match(summary.justifications.technical_depth, /cut p95 from 4\.2s to 1\.1s/);
+  assert.equal(app.currentScreen(), null, "the screen is closed after scoring");
+  const readBack = app.getScreenSummary({ candidateName: "Test Candidate" });
+  assert.equal(readBack.ok, true);
+  assert.equal(readBack.summary.scoredBy, "llm-rubric");
+  // Activity: one llm-call start + done per answer, one score event per dimension.
+  assert.equal(events.filter((e) => e.kind === "llm-call").length, 10);
+  assert.equal(events.filter((e) => e.kind === "score").length, 9);
+  assert.ok(events.some((e) => e.kind === "score" && e.label.includes("Technical depth: 4/5")));
+});
+
+test("scoreScreen: LLM failure on one answer falls back to heuristic for that answer only", async () => {
+  const app = freshApp();
+  const screen = startFiveAnswerScreen(app);
+  const events = [];
+  const interviewer = createInterviewer({ client: scoringStubClient({ failQuestion: "evals to decide" }), setup: { model: "alibaba/qwen3.8-flash" } });
+  const summary = await interviewer.scoreScreen({ app, screen, onActivity: (kind, label, detail) => events.push({ kind, label, detail }) });
+  assert.equal(summary.scoredBy, "llm-rubric", "the screen is still scored, not left unscored");
+  assert.equal(summary.recommendation, "Strong yes");
+  assert.match(summary.justifications.technical_depth, /Heuristic fallback/);
+  assert.match(summary.justifications.problem_solving, /Heuristic fallback/);
+  assert.doesNotMatch(summary.justifications.communication, /Heuristic fallback/);
+  assert.doesNotMatch(summary.justifications.motivation_fit, /Heuristic fallback/);
+  assert.ok(events.some((e) => e.kind === "error" && e.label.includes("q3_evals")), "the fallback is logged as an error event");
+  assert.equal(app.getScreenSummary({ candidateName: "Test Candidate" }).ok, true);
+});
+
+// ---- demo-mode LLM path ----------------------------------------------------
+
+const DEMO_PERSONA = {
+  id: "persona-test",
+  name: "Test Persona (fictional)",
+  label: "A test persona for the LLM demo path.",
+  expected_recommendation: "Strong yes",
+  answers: [
+    { question_id: "q1_build_0_to_1", transcript: "Built a RAG support copilot from zero to one. The hardest trade-off was latency versus quality, and we cut p95 from 4.2 seconds to 1.1 seconds by caching embeddings.", score_draft: 3 },
+    { question_id: "q2_retrieval", transcript: "Two stages: embeddings for recall across ten million items, then a cross-encoder reranker. We tracked recall at 10 and it reached 0.91.", score_draft: 3 },
+    { question_id: "q3_evals", transcript: "Every version runs against a held-out eval set of 500 cases and ships only when accuracy improves by 2 points with no safety regression.", score_draft: 3 },
+    { question_id: "q4_production", transcript: "After a deploy, p95 doubled. I traced it to a stale embedding cache, rolled back, and added a freshness monitor.", score_draft: 3 },
+    { question_id: "q5_motivation", transcript: "I want this role because shipping LLM products is the work I enjoy, and in the first three months I want to own the eval harness.", score_draft: 3 },
+  ],
+};
+
+/** Stub client for the demo path: 5s everywhere, one follow-up on Q1. */
+function demoStubClient() {
+  return stubClient((messages) => {
+    const text = userText(messages);
+    if (text.includes("too thin to judge")) {
+      if (text.includes("zero to one")) {
+        return { content: JSON.stringify({ needed: true, followUp: "What did you measure to know that trade-off was the right call?", reason: "The answer says 'we chose a smaller model' but never says what was measured." }) };
+      }
+      return { content: JSON.stringify({ needed: false, followUp: null, reason: "Specific enough to score." }) };
+    }
+    if (text.includes("Score this answer against ONLY")) {
+      const answerMatch = text.match(/Candidate's answer:\n"([\s\S]*?)"\nRubric dimensions/);
+      const answer = answerMatch ? answerMatch[1] : "";
+      const dims = [...text.matchAll(/^- (\w+) \(/gm)].map((m) => m[1]);
+      const scores = Object.fromEntries(dims.map((d) => [d, 5]));
+      const evidence = Object.fromEntries(dims.map((d) => [d, answer.slice(0, 25)]));
+      const justifications = Object.fromEntries(dims.map((d) => [d, "Clear and specific."]));
+      return { content: JSON.stringify({ scores, evidence, justifications }) };
+    }
+    throw new Error("demo stub: unexpected prompt");
+  });
+}
+
+test("demo mode with llm: verdict comes from LLM scores, follow-up is annotated, no answer fabricated", async () => {
+  const app = freshApp();
+  const steps = [];
+  const llm = createInterviewer({ client: demoStubClient(), setup: { model: "alibaba/qwen3.8-flash", baseUrl: OTARI_ROUTER, providerLabel: "Otari" } });
+  const summary = await runDemoScreen(app, DEMO_PERSONA, {
+    llm,
+    onStep: (step) => { steps.push(step); },
+  });
+  assert.equal(summary.ok, undefined);
+  assert.equal(summary.recommendation, "Strong yes");
+  assert.equal(summary.overallScore, 5);
+  assert.equal(summary.scoredBy, "llm-rubric");
+  assert.match(summary.scoredByNote, /scored by alibaba\/qwen3\.8-flash/);
+  assert.equal(steps.length, 5);
+  // The follow-up is shown as an annotation on Q1 only; no follow-up answer
+  // is ever invented for the persona.
+  assert.equal(steps[0].followUp, "What did you measure to know that trade-off was the right call?");
+  for (const step of steps.slice(1)) assert.equal(step.followUp, null);
+  for (const step of steps) {
+    assert.equal("followUpAnswer" in step, false, "a follow-up answer was fabricated");
+    assert.ok(step.llmScore, `step ${step.step} has no LLM score`);
+    assert.ok(Object.values(step.llmScore.scores).every((s) => s === 5));
+  }
+  // The stored transcripts are the persona's words verbatim — five answers,
+  // nothing added.
+  assert.deepEqual(
+    summary.answers.map((a) => a.transcript),
+    DEMO_PERSONA.answers.map((a) => a.transcript),
+  );
+  assert.equal(summary.answers.length, 5);
+  assert.equal(app.currentScreen(), null);
+});

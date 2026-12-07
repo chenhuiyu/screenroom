@@ -22,6 +22,8 @@
 // tests must change to Maya "Yes" and Jordan "No".
 import { RUBRIC, allQuestions } from "./data.js";
 import { buildSummaryFromAnswers, heuristicDraftScore } from "./scoring.js";
+import { createActivityFeed, renderActivityFeed } from "./activity.js";
+import { buildInterviewerFromTab } from "./llm-interviewer.js";
 import { App } from "./script.js";
 
 /** The role every demo screen runs for. */
@@ -121,15 +123,28 @@ function scoreWithPersonaDrafts(app, screen, plan) {
  *   - onStep({step, question, answer, draftScore, done}): awaited after
  *     each answer is submitted. step is 1..5; question is the allQuestions()
  *     entry; draftScore is the heuristic draft score for that answer;
- *     done is true only after the fifth answer.
+ *     done is true only after the fifth answer. When hooks.llm is set, the
+ *     step also carries llmScore (the LLM's per-dimension scores, evidence
+ *     and justifications for that answer), followUp (the interviewer's one
+ *     follow-up question, or null) and llmError when the LLM call failed.
  *   - onDone(summary): called once with the saved summary.
+ *   - onActivity(kind, label, detail): called for each visible step of the
+ *     run (question, answer, LLM call, score, follow-up decision).
  *   - isStopped(): polled before each answer; when it returns true the run
  *     stops without scoring and returns {ok: false, reason, stopped: true}.
+ *   - llm: an interviewer from llm-interviewer.js, or null. When set, each
+ *     answer is scored by the LLM and the interviewer may ask one follow-up
+ *     (shown as an annotation only — a persona has no follow-up answer, so
+ *     none is ever fabricated); the final verdict comes from the LLM rubric
+ *     path (scoreScreen). When null, the heuristic + human-calibration path
+ *     below runs exactly as before.
  * :return: The saved summary on success; {ok: false, reason} (and
  *   stopped: true when stopped) when the run is refused or fails. Refuses
  *   without touching state when a screen is already in progress.
  */
 export async function runDemoScreen(app, persona, hooks = {}) {
+  const llm = hooks.llm || null;
+  const onActivity = typeof hooks.onActivity === "function" ? hooks.onActivity : () => {};
   const plan = demoPlan(persona);
   if (app.currentScreen() !== null) {
     return { ok: false, reason: "A screen is already in progress. Finish or discard it before starting a demo." };
@@ -142,8 +157,10 @@ export async function runDemoScreen(app, persona, hooks = {}) {
     if (typeof hooks.isStopped === "function" && hooks.isStopped()) {
       return { ok: false, reason: "Demo stopped.", stopped: true };
     }
+    onActivity("question", `Q${i + 1}: ${questions[i].text}`, "");
     const submitted = app.submitAnswer({ answer: plan[i].answer, expectedVersion: app.version });
     if (!submitted.ok) return { ok: false, reason: submitted.reason };
+    onActivity("answer", `Q${i + 1} answer recorded`, `${plan[i].answer.split(/\s+/).length} words`);
     const step = {
       step: i + 1,
       question: questions[i],
@@ -151,6 +168,36 @@ export async function runDemoScreen(app, persona, hooks = {}) {
       draftScore: heuristicDraftScore(plan[i].answer, plan[i].questionId),
       done: i === plan.length - 1,
     };
+    if (llm) {
+      onActivity("llm-call", `Scoring Q${i + 1} with ${llm.setup.model}…`, "");
+      try {
+        step.llmScore = await llm.scoreAnswer({ question: questions[i], answer: plan[i].answer });
+        onActivity("llm-call", `Scored Q${i + 1}`, "LLM call done");
+        for (const dim of RUBRIC.dimensions) {
+          if (step.llmScore.scores[dim.id] === undefined) continue;
+          onActivity(
+            "score",
+            `Q${i + 1} · ${dim.name}: ${step.llmScore.scores[dim.id]}/5`,
+            step.llmScore.evidence[dim.id] || "",
+          );
+        }
+      } catch (err) {
+        step.llmError = err.message;
+        onActivity("error", `Q${i + 1} LLM scoring failed — heuristic draft shown`, err.message);
+      }
+      const followUp = await llm.askFollowUp({
+        question: questions[i],
+        answer: plan[i].answer,
+        rubricDims: questions[i].rubric,
+      });
+      step.followUp = followUp.needed ? followUp.followUp : null;
+      step.followUpReason = followUp.reason;
+      onActivity(
+        "note",
+        `Q${i + 1} follow-up: ${followUp.needed ? "asked" : "not needed"}`,
+        followUp.reason || "",
+      );
+    }
     if (typeof hooks.onStep === "function") await hooks.onStep(step);
   }
   if (typeof hooks.isStopped === "function" && hooks.isStopped()) {
@@ -160,7 +207,16 @@ export async function runDemoScreen(app, persona, hooks = {}) {
   if (screen === null || screen.id !== screenId) {
     return { ok: false, reason: "The demo screen is no longer in progress." };
   }
-  const saved = scoreWithPersonaDrafts(app, screen, plan);
+  let saved;
+  if (llm) {
+    // Real LLM verdict: scoreScreen re-scores the five recorded answers
+    // against the rubric (falling back per answer if a call fails).
+    const summary = await llm.scoreScreen({ app, screen, onActivity });
+    if (summary && summary.ok === false) return summary;
+    saved = { ok: true, summary };
+  } else {
+    saved = scoreWithPersonaDrafts(app, screen, plan);
+  }
   if (!saved.ok) return { ok: false, reason: saved.reason };
   if (typeof hooks.onDone === "function") await hooks.onDone(saved.summary);
   return saved.summary;
@@ -214,6 +270,11 @@ export function bootDemoMode(mount, app) {
   let running = false;
   let stopped = false;
   const runButtons = [];
+  // The real LLM interviewer, when this tab has a BYOK key. Built once at
+  // boot from the tab setup + agent-manifest.json; null means no key, and the
+  // demo runs the heuristic + human-calibration path exactly as before.
+  let llm = null;
+  const feed = createActivityFeed();
 
   const heading = el("h2", "Try a one-click demo");
   const intro = el(
@@ -222,6 +283,7 @@ export function bootDemoMode(mount, app) {
       "with a draft score after each answer. No key needed; nothing here is a real hiring decision.",
     "muted",
   );
+  const llmStatus = el("p", "Checking for an LLM key…", "muted");
   const cards = el("div", undefined, "role-actions");
   const progress = el("p", "", "muted");
   const bar = el("div", undefined, "progress-bar");
@@ -229,12 +291,37 @@ export function bootDemoMode(mount, app) {
   bar.append(fill);
   const transcript = el("div", undefined, "demo-transcript");
   transcript.setAttribute("aria-live", "polite");
+  const activityBox = el("div", undefined, "demo-activity");
   const stopButton = makeButton("Stop demo", "btn-ghost");
   stopButton.hidden = true;
   const result = el("div", undefined, "demo-result");
   const status = el("p", "", "muted");
 
-  mount.append(heading, intro, cards, progress, bar, transcript, stopButton, result, status);
+  mount.append(heading, intro, llmStatus, cards, progress, bar, transcript, activityBox, stopButton, result, status);
+  renderActivityFeed(activityBox, feed);
+
+  // Resolve the LLM setup without blocking the persona cards: when a key is
+  // present, later demo runs score through the real interviewer.
+  buildInterviewerFromTab()
+    .then((built) => {
+      llm = built;
+      if (built) {
+        llmStatus.textContent =
+          `LLM interviewer active: ${built.setup.providerLabel} · ${built.setup.model}. ` +
+          `Each answer is scored against the rubric, and the interviewer may ask one follow-up per question.`;
+        feed.log("note", "LLM interviewer ready", `${built.setup.providerLabel} · ${built.setup.model}`);
+      } else {
+        llmStatus.textContent =
+          "No LLM key configured — this demo runs on the heuristic draft scorer and human calibration. " +
+          "Add a key in ⚙ AI model settings to watch the real LLM interviewer work.";
+        feed.log("note", "No LLM key", "Demo runs on the heuristic scorer and human calibration.");
+      }
+    })
+    .catch(() => {
+      llm = null;
+      llmStatus.textContent =
+        "No LLM key configured — this demo runs on the heuristic draft scorer and human calibration.";
+    });
 
   function setRunning(next) {
     running = next;
@@ -265,7 +352,9 @@ export function bootDemoMode(mount, app) {
     setRunning(true);
     const summary = await runDemoScreen(app, persona, {
       isStopped: () => stopped,
-      onStep: async ({ step, question, answer, draftScore, done }) => {
+      llm,
+      onActivity: (kind, label, detail) => feed.log(kind, label, detail),
+      onStep: async ({ step, question, answer, draftScore, done, llmScore, llmError, followUp }) => {
         progress.textContent = `Question ${step} of 5`;
         fill.style.width = `${(step / 5) * 100}%`;
         const block = el("div", undefined, "demo-answer");
@@ -275,7 +364,36 @@ export function bootDemoMode(mount, app) {
         transcript.append(block);
         await typeInto(answerNode, answer, () => stopped);
         if (stopped) return;
-        block.append(el("p", `Draft score: ${draftScore} / 5 (heuristic)`, "muted"));
+        if (llmScore) {
+          for (const dim of RUBRIC.dimensions) {
+            if (llmScore.scores[dim.id] === undefined) continue;
+            const quote = llmScore.evidence[dim.id];
+            block.append(
+              el(
+                "p",
+                `LLM rubric score: ${dim.name} ${llmScore.scores[dim.id]} / 5` +
+                  (quote ? ` — “${quote}”` : ""),
+                "muted",
+              ),
+            );
+          }
+        } else {
+          block.append(el("p", `Draft score: ${draftScore} / 5 (heuristic)`, "muted"));
+          if (llmError) {
+            block.append(el("p", "LLM scoring failed — showing the heuristic draft instead.", "muted"));
+          }
+        }
+        if (followUp) {
+          // Annotation only: a persona has no follow-up answer, so none is
+          // ever fabricated. A live candidate answers this here.
+          block.append(
+            el(
+              "p",
+              `Interviewer follow-up: ${followUp} (a live candidate answers this here; this persona has no follow-up answer)`,
+              "muted",
+            ),
+          );
+        }
         if (done) progress.textContent = "Scoring…";
       },
       onDone: async (doneSummary) => {
@@ -315,16 +433,27 @@ export function bootDemoMode(mount, app) {
     result.append(table);
     result.append(el("p", `Strengths: ${summary.strengths.join("; ")}`));
     result.append(el("p", `Risks: ${summary.risks.join("; ")}`));
-    result.append(
-      el(
-        "p",
-        "Demo score, not an LLM judgement and not a hiring decision. The per-answer drafts above " +
-          "are the page's quick heuristic; the final verdict uses this persona's human calibration " +
-          "scores (score_draft in evals/personas.json), because the heuristic alone does not " +
-          "reproduce the calibrated verdicts.",
-        "muted",
-      ),
-    );
+    if (summary.scoredBy === "llm-rubric") {
+      result.append(
+        el(
+          "p",
+          summary.scoredByNote ||
+            "LLM rubric score — scored against the published rubric. Not a hiring decision.",
+          "muted",
+        ),
+      );
+    } else {
+      result.append(
+        el(
+          "p",
+          "Demo score, not an LLM judgement and not a hiring decision. The per-answer drafts above " +
+            "are the page's quick heuristic; the final verdict uses this persona's human calibration " +
+            "scores (score_draft in evals/personas.json), because the heuristic alone does not " +
+            "reproduce the calibrated verdicts.",
+          "muted",
+        ),
+      );
+    }
     const clear = makeButton("Clear demo", "btn-ghost");
     clear.addEventListener("click", resetView);
     result.append(clear);

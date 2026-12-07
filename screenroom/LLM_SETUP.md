@@ -91,7 +91,26 @@ OpenRouter, Groq, OpenAI, Anthropic presets exist in the runtime settings
 panel (`runtime/ui.js`). They were not tested for this challenge and are not
 needed for submission.
 
-## 4. Safety checklist (for submission)
+## 4. The LLM interviewer (page-level, real — not the demo scorer)
+
+`screenroom/llm-interviewer.js` reads the key/router/model you already set
+in the panel (via the runtime's `loadTabByokSetup()` — the key is passed
+straight to the runtime's `LlmClient` and never stored or logged) and uses
+it for the interview itself, not just the chat:
+
+- **Adaptive follow-ups:** after each answer, the interviewer decides
+  whether the answer is too thin to judge and, if so, asks one follow-up
+  grounded in the specific thin part of that answer (max 1 per question).
+- **LLM rubric scoring:** each answer is scored by the LLM against the
+  published rubric (only the dimensions that question maps to), with an
+  exact-word evidence quote from the answer per dimension. Scores are
+  labelled "LLM rubric score"; the heuristic stays as the labelled
+  fallback when no key is configured or an LLM call fails.
+- **Where it shows:** the one-click demo (with a key) and the tracker's
+  "Score with LLM rubric" button. A live activity feed shows each LLM
+  call, score and follow-up decision as it happens.
+
+## 5. Safety checklist (for submission)
 
 - [ ] Grep the repo before pushing: no `AIza`, `AQ.`, `otk_`, or `sk-`
       string anywhere except this doc and the runtime's prefix lists.

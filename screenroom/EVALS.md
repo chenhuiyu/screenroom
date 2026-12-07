@@ -143,6 +143,44 @@ Automated checks now: `node --test "tests/*.test.mjs"` — **70 tests, 70 pass**
 (18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow +
 12 demo-mode + 6 dashboard + 13 network-graph). Run after every rebuild.
 
+## Real-LLM interviewer + live peer call — 2026-12-07
+
+What changed for the "make it real, not scripted" pass (all client-side; the
+network, manifest and runtime are untouched):
+
+- **Real LLM interviewer** (`llm-interviewer.js`): when the visitor has a
+  key configured in the settings panel, the interviewer asks adaptive
+  follow-up questions grounded in the candidate's actual answers (max 1 per
+  question, only when the answer is too thin to judge) and scores each
+  answer with the LLM against the published rubric, quoting evidence from
+  the answer. Every score is labelled with its source ("LLM rubric score"
+  vs "heuristic draft score — not an LLM judgement, not a hiring
+  decision"). Demo mode uses the LLM path when a key is present (the
+  generated follow-up is shown as an annotation only — no follow-up answer
+  is fabricated for the personas) and the heuristic + human-calibration
+  path otherwise; the tracker gains a "Score with LLM rubric" button next
+  to the demo scorer. A per-answer LLM failure falls back to the heuristic
+  for that answer only, labelled as a fallback. 16 tests in
+  `tests/llm-interviewer.test.mjs`, all with a stubbed client (fake keys
+  only, no live calls).
+- **Live agent activity** (`activity.js`): a shared event log rendered live
+  in the demo and tracker scoring flows — question asked, answer recorded,
+  LLM call start/done, per-dimension score, follow-up decision, peer
+  lookup — so a judge sees the agent working, not just the final text.
+  5 tests in `tests/activity-feed.test.mjs`.
+- **Real cross-site call** (`network-graph.js` `runLivePeerStep`): trace
+  step 5 now drives the actual runtime (`window.__nsweb.engine.run(...)`),
+  so the coordinator calls the peer tool, the visitor allows it on the
+  consent card in the chat, and the peer's real reply is shown verbatim.
+  No engine / no key / declined all report honestly instead of a
+  fabricated reply. 16 tests in `tests/live-peer-step.test.mjs`, all with
+  stubs — the end-to-end consent-card flow still needs a real-browser run.
+
+Automated checks now: `node --test "tests/*.test.mjs"` — **107 tests, 107
+pass** (70 + 16 live-peer + 16 llm-interviewer + 5 activity-feed). Evals
+still 3/3; `build_network --check` clean; `check_partner` live both ways
+exit 0.
+
 ## Automated checks that also run
 
 - `node --test "tests/*.test.mjs"` — 70 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 12 demo-mode + 6 dashboard + 13 network-graph; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
