@@ -145,7 +145,7 @@ p { margin: 10px 0; text-wrap: pretty; }
 .note, .facts { color: var(--muted); font-size: .92rem; }
 li::marker { color: var(--brand); }
 
-/* Rooms */
+/* Spaces */
 .room-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -173,7 +173,7 @@ li::marker { color: var(--brand); }
   margin: -20px -20px 16px;
   background: var(--brand-soft) center / cover no-repeat;
 }
-/* The pictures follow the room order in js/guesthouse-data.js. */
+/* The pictures follow the space order in js/guesthouse-data.js. */
 .room:nth-child(1)::before { background-image: url("img/room-harbor-view.svg"); }
 .room:nth-child(2)::before { background-image: url("img/room-lantern.svg"); }
 .room:nth-child(3)::before { background-image: url("img/room-garden.svg"); }
@@ -281,7 +281,7 @@ button:active { transform: translateY(1px); }
 #search-results li { display: flex; flex-direction: column; }
 #search-results li > p:last-of-type { margin-bottom: 16px; }
 #search-results li > button { margin-top: auto; }
-/* A message with no button, such as "No rooms are free", takes the whole row. */
+/* A message with no button, such as "No spaces are free", takes the whole row. */
 #search-results li:not(:has(> button)) { grid-column: 1 / -1; }
 .quote { margin: 0 0 20px; }
 /* The price sits on a soft panel, like a receipt. */
@@ -357,7 +357,7 @@ footer {
   /* 44px lines the button up with the inputs, below their labels. */
   #search-form > button { grid-column: 2; grid-row: 1; align-self: start; margin-top: 44px; }
   #search-form > .note { grid-column: 1 / -1; grid-row: 2; }
-  /* The booking form in two columns: the stay and its price on the left, the guest's
+  /* The booking form in two columns: the booking and its price on the left, the guest's
      details on the right. The third row takes the spare height, so the left side has
      no gaps. */
   #booking-form {

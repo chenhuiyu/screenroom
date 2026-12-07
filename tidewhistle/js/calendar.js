@@ -1,5 +1,5 @@
 /**
- * Date helpers for stays. Dates are "YYYY-MM-DD" strings, and day math runs in
+ * Date helpers for bookings. Dates are "YYYY-MM-DD" strings, and day math runs in
  * UTC so daylight saving changes never add or drop a day.
  *
  * today() is the only place the site reads the clock. Tests can pin the date

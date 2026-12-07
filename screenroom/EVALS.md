@@ -98,9 +98,54 @@ numerical difference found (calibration overall vs full-flow overall, e.g.
 Maya 5.0 vs 4.8) is the documented integer-vs-decimal rounding above, with
 identical verdicts. No site files were changed to make anything pass.
 
+## Award-version update — 2026-12-07
+
+What changed for the competitive pass (all client-side, spec-safe; the
+network, manifest and runtime are untouched apart from the peer retheme copy):
+
+- **One-click demo** (`demo-mode.js`): plays a full 5-question screen for one
+  of the three personas in ~60 seconds — typed answers, a heuristic draft
+  score after each answer, and the final verdict. The verdict is scored from
+  the persona's human calibration drafts (`score_draft` in
+  `evals/personas.json`, aggregated exactly as `run-evals.mjs` does), because
+  the heuristic alone does not reproduce the calibrated verdicts. The saved
+  summary is labelled `scoredBy: "demo-calibration"` with a note saying it is
+  not an LLM judgement and not a hiring decision, and the dashboard shows
+  that note on the card. 12 tests in `tests/demo-mode.test.mjs`, plus a
+  labelling test.
+- **Recruiter dashboard** (`script.js` `renderDashboard`): verdict filter,
+  side-by-side comparison of ticked screens, overall-score ring + per-dimension
+  gauge bars, and per-card Print report (print stylesheet) / Download summary
+  (.md, via `summaryToMarkdown`). 6 tests in `tests/dashboard.test.mjs`.
+- **Agent network graph + trace** (`network-graph.js`): SVG graph drawn from
+  the real `agent-manifest.json` / `links.json` / `screenroom.network.json`
+  (front agent highlighted, peer node labelled from the links data), clickable
+  nodes, and a 5-step trace that plays an outside agent discovering ScreenRoom,
+  listing real roles, checking real screen status, and running the read-only
+  `checkBooking` call — no writes, no booking. 13 tests in
+  `tests/network-graph.test.mjs`.
+- **Design**: premium dark theme (`styles.css`, `assistant.css`), hero CTAs,
+  motion, print stylesheet. Plain-language error states and the heuristic
+  labelling are unchanged.
+- **Peer retheme**: Tidewhistle Guesthouse → Tidewhistle Workspace (coworking
+  space for onsite interview days). Network id `tidewhistle_guesthouse` and
+  all tool names are unchanged; only visible brand/copy changed, on both
+  sides. The peer request in the demo flow is now "What desks are free Dec 18
+  for 1 person, and what do they cost?" (dates + headcount only, no PII).
+- **Bug fixed by this pass**: screen/booking ids were timestamp-only, so two
+  screens started in the same millisecond shared an id and the second
+  screen's answers landed on the first. Ids now carry a monotonic counter
+  (`SCR-<time>-<seq>`); regression test with a fixed clock in
+  `tests/dashboard.test.mjs`. This was a real bug, not a test artifact: two
+  one-click demos back to back could hit it in the browser.
+
+Automated checks now: `node --test "tests/*.test.mjs"` — **70 tests, 70 pass**
+(18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow +
+12 demo-mode + 6 dashboard + 13 network-graph). Run after every rebuild.
+
 ## Automated checks that also run
 
-- `node --test "tests/*.test.mjs"` — 44 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 5 harness files; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
+- `node --test "tests/*.test.mjs"` — 70 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 12 demo-mode + 6 dashboard + 13 network-graph; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
 - `node ../spec-repo/skills/agentify-website/scripts/build_network.mjs screenroom.hocon --manifest agent-manifest.json --check`
   — HOCON → network JSON, validation, and the conformance checks (manifest
   match, partner URLs, bridge placement).

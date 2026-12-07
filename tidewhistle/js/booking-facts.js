@@ -3,7 +3,7 @@ import { GuesthouseData } from "./guesthouse-data.js";
 import { PriceCalculator } from "./price-calculator.js";
 
 /**
- * Describes the guesthouse's rooms, prices and bookings as plain JSON, using
+ * Describes the workspace's spaces, prices and bookings as plain JSON, using
  * the same words, dates and amounts that the page shows.
  *
  * The page renders some of this text, and the assistant reads the rest, so
@@ -34,32 +34,32 @@ export class BookingFacts {
   }
 
   /**
-   * Describe a stay's dates and length, such as
-   * "Wed, Dec 2, 2026 to Fri, Dec 4, 2026 (2 nights)".
+   * Describe a booking's dates and length, such as
+   * "Wed, Dec 2, 2026 to Fri, Dec 4, 2026 (2 days)".
    *
-   * :param stay: check-in and check-out
-   * :param nights: the number of nights
-   * :return: the dates with weekdays and the nights
+   * :param stay: start and end dates
+   * :param days: the number of days
+   * :return: the dates with weekdays and the days
    */
-  static dates(stay, nights) {
-    return `${Calendar.format(stay.checkIn)} to ${Calendar.format(stay.checkOut)} (${PriceCalculator.count(nights, "night")})`;
+  static dates(stay, days) {
+    return `${Calendar.format(stay.checkIn)} to ${Calendar.format(stay.checkOut)} (${PriceCalculator.count(days, "day")})`;
   }
 
   /**
-   * Describe a room's rates as the room card shows them.
+   * Describe a space's rates as the space card shows them.
    *
-   * :param room: the room
-   * :return: the weeknight and weekend rates
+   * :param room: the space
+   * :return: the weekday and weekend rates
    */
   static rates(room) {
-    return `${PriceCalculator.money(room.nightlyRate)} a night, `
-      + `${PriceCalculator.money(room.weekendRate)} on Friday and Saturday nights`;
+    return `${PriceCalculator.money(room.dailyRate)} a day, `
+      + `${PriceCalculator.money(room.weekendRate)} on Friday and Saturday`;
   }
 
   /**
-   * Say whether dogs may stay in a room, as the room card does.
+   * Say whether dogs may come to a space, as the space card does.
    *
-   * :param room: the room
+   * :param room: the space
    * :return: the pet note
    */
   static pets(room) {
@@ -79,18 +79,18 @@ export class BookingFacts {
   /**
    * Describe a search result's price, as the search results show it.
    *
-   * :param quote: the room's quote
-   * :return: the nights and total
+   * :param quote: the space's quote
+   * :return: the days and total
    */
   static searchPrice(quote) {
-    return `${PriceCalculator.count(quote.nights, "night")}: `
-      + `${PriceCalculator.money(quote.total)} with the cleaning fee and tourist tax`;
+    return `${PriceCalculator.count(quote.days, "day")}: `
+      + `${PriceCalculator.money(quote.total)} with the cleaning fee and workspace levy`;
   }
 
   /**
-   * List every room with its beds, guest limit, rates, amenities, access and pets.
+   * List every space with its seating, seat limit, rates, amenities, access and pets.
    *
-   * :return: the rooms
+   * :return: the spaces
    */
   static rooms() {
     const rooms = [];
@@ -98,8 +98,8 @@ export class BookingFacts {
       rooms.push({
         id: room.id,
         name: room.name,
-        beds: room.beds,
-        sleeps: room.maxGuests,
+        seating: room.seating,
+        seats: room.maxSeats,
         rates: BookingFacts.rates(room),
         amenities: room.amenities.slice(),
         access: room.accessibility,
@@ -110,7 +110,7 @@ export class BookingFacts {
   }
 
   /**
-   * List the extras guests can add, with their prices.
+   * List the extras visitors can add, with their prices.
    *
    * :return: the extras
    */
@@ -127,9 +127,9 @@ export class BookingFacts {
   }
 
   /**
-   * Describe the fees, stay limits, arrival times and cancellation tiers.
+   * Describe the fees, booking limits, arrival times and cancellation tiers.
    *
-   * :return: the house terms
+   * :return: the workspace terms
    */
   static terms() {
     const cancellation = [];
@@ -137,10 +137,10 @@ export class BookingFacts {
       cancellation.push(tier.rule);
     }
     return {
-      cleaningFee: `${PriceCalculator.money(GuesthouseData.CLEANING_FEE)} per stay`,
-      touristTax: `${PriceCalculator.money(GuesthouseData.TOURIST_TAX)} per guest per night`,
-      saturdayMinimumNights: GuesthouseData.SATURDAY_MIN_NIGHTS,
-      longestOnlineStayNights: GuesthouseData.MAX_NIGHTS,
+      cleaningFee: `${PriceCalculator.money(GuesthouseData.CLEANING_FEE)} per booking`,
+      workspaceLevy: `${PriceCalculator.money(GuesthouseData.WORKSPACE_LEVY)} per person per day`,
+      saturdayMinimumDays: GuesthouseData.SATURDAY_MIN_DAYS,
+      longestOnlineBookingDays: GuesthouseData.MAX_DAYS,
       arrivalTimes: GuesthouseData.ARRIVAL_TIMES.slice(),
       cancellationFees: cancellation,
     };
@@ -161,22 +161,22 @@ export class BookingFacts {
   }
 
   /**
-   * Give the rows of a booking summary: guest, room, dates, guests, extras and
+   * Give the rows of a booking summary: guest, space, dates, people, extras and
    * total. The page shows these rows, and the assistant reads them.
    *
-   * :param stay: room id, check-in, check-out, guests and extra ids
+   * :param stay: space id, start date, end date, guests and extra ids
    * :param guest: the guest's details
-   * :param quote: the stay's quote
+   * :param quote: the booking's quote
    * :return: a list of [label, text] pairs
    */
   static summaryRows(stay, guest, quote) {
     return [
       ["Guest", `${guest.firstName} ${guest.lastName}`],
-      ["Room", GuesthouseData.findById(GuesthouseData.ROOMS, stay.roomId).name],
-      ["Dates", BookingFacts.dates(stay, quote.nights)],
-      ["Guests", String(stay.guests)],
+      ["Space", GuesthouseData.findById(GuesthouseData.ROOMS, stay.roomId).name],
+      ["Dates", BookingFacts.dates(stay, quote.days)],
+      ["People", String(stay.guests)],
       ["Extras", BookingFacts.extraNames(stay.extras).join(", ") || "None"],
-      ["Total", `${PriceCalculator.money(quote.total)}, paid at the guesthouse`],
+      ["Total", `${PriceCalculator.money(quote.total)}, paid at the front desk`],
     ];
   }
 
@@ -206,11 +206,11 @@ export class BookingFacts {
   }
 
   /**
-   * Describe a priced stay line by line, with the dates and amounts the page shows.
+   * Describe a priced booking line by line, with the dates and amounts the page shows.
    *
-   * :param stay: room id, check-in, check-out, guests and extra ids
-   * :param quote: the stay's quote
-   * :return: the stay and its price
+   * :param stay: space id, start date, end date, guests and extra ids
+   * :param quote: the booking's quote
+   * :return: the booking and its price
    */
   static pricedStay(stay, quote) {
     const lines = [];
@@ -223,10 +223,10 @@ export class BookingFacts {
     }
     return {
       roomId: stay.roomId,
-      room: GuesthouseData.findById(GuesthouseData.ROOMS, stay.roomId).name,
+      space: GuesthouseData.findById(GuesthouseData.ROOMS, stay.roomId).name,
       checkIn: stay.checkIn,
       checkOut: stay.checkOut,
-      dates: BookingFacts.dates(stay, quote.nights),
+      dates: BookingFacts.dates(stay, quote.days),
       guests: stay.guests,
       extras: BookingFacts.extraNames(stay.extras),
       lines: lines,
@@ -268,7 +268,7 @@ export class BookingFacts {
     if (terms) {
       return `If you cancel today: ${terms.fee > 0 ? PriceCalculator.money(terms.fee) : "no charge"} (${terms.rule}).`;
     }
-    return "This stay has started, so it can't be cancelled online. Please talk to us at the guesthouse.";
+    return "This booking has started, so it can't be cancelled online. Please talk to us at the front desk.";
   }
 
   /**

@@ -7,6 +7,43 @@ import { COMPANY, ROLES, RUBRIC, QUESTIONS, allQuestions, slotsFor, computeSumma
 import { buildSummaryFromAnswers, heuristicDraftScore } from "./scoring.js";
 
 /**
+ * Render a scored summary as a Markdown report, for the dashboard's
+ * "Download summary (.md)" button. Pure function, no DOM.
+ */
+export function summaryToMarkdown(s) {
+  const lines = [
+    `# Screen summary — ${s.candidateName} (${s.roleTitle})`,
+    ``,
+    `- Screen: ${s.screenId}`,
+    `- Overall: ${s.overallScore} / 5 — ${s.recommendation}`,
+    `- Scored: ${s.scoredAt || "—"}`,
+    s.scoredBy === "heuristic-demo"
+      ? `- Scored by: demo heuristic scorer — not an LLM judgement and not a hiring decision.`
+      : s.scoredBy
+        ? `- Scored by: ${s.scoredBy} — ${s.scoredByNote || "not an LLM judgement and not a hiring decision."}`
+        : `- Scored by: LLM scorer`,
+    ``,
+    `## Dimension scores`,
+    ``,
+  ];
+  for (const dim of Object.values(s.dimensionScores || {})) {
+    lines.push(`- ${dim.name}: ${dim.score} / 5`);
+  }
+  lines.push(``, `## Strengths`, ``);
+  for (const item of s.strengths || []) lines.push(`- ${item}`);
+  lines.push(``, `## Risks`, ``);
+  for (const item of s.risks || []) lines.push(`- ${item}`);
+  lines.push(``, `## Next-step questions for the human interviewer`, ``);
+  for (const q of s.nextStepQuestions || []) lines.push(`- ${typeof q === "string" ? q : q.question}`);
+  lines.push(``, `## Answers`, ``);
+  for (const a of s.answers || []) {
+    lines.push(`### ${a.questionId}`, ``, `${a.transcript || ""}`, ``);
+  }
+  lines.push(`---`, `ScreenRoom · Meridian Labs is fictional · Demo data only.`);
+  return lines.join("\n");
+}
+
+/**
  * Runs the ScreenRoom page and keeps its state in page memory + localStorage.
  *
  * One instance, App.page, exists per page. Its operations check their whole input
@@ -28,12 +65,23 @@ export class App {
 
   static page = null;
   static fixedNow = null;
+  // Monotonic counter, so two screens (or bookings) created in the same
+  // millisecond — e.g. two one-click demos back to back, or tests with a
+  // fixed clock — never share an id. Ids stay unique per page load.
+  static seq = 0;
+
+  static nextId(prefix) {
+    App.seq += 1;
+    return `${prefix}-${App.now().getTime().toString(36).toUpperCase()}-${App.seq.toString(36).toUpperCase()}`;
+  }
 
   constructor() {
     this.version = 0;
     this.screens = App.load(App.STORAGE_SCREENS);
     this.bookings = App.load(App.STORAGE_BOOKINGS);
     this.currentScreenId = null;
+    this.dashboardFilter = "all";
+    this.compareSelection = new Set();
     for (const screen of this.screens) {
       if (screen.status === "in_progress") this.currentScreenId = screen.id;
     }
@@ -179,7 +227,7 @@ export class App {
       return App.refusal("A screen is already in progress. Finish or discard it before starting another.", "candidateName");
     }
     const screen = {
-      id: `SCR-${App.now().getTime().toString(36).toUpperCase()}`,
+      id: App.nextId("SCR"),
       candidateName: name,
       roleId: role.id,
       roleTitle: role.title,
@@ -251,6 +299,14 @@ export class App {
       answers: JSON.parse(JSON.stringify(screen.answers)),
       scoredAt: App.today().day,
     };
+    // Optional provenance for non-LLM scoring paths (e.g. the one-click demo,
+    // which scores from the persona's human calibration drafts). The label is
+    // shown wherever the summary is shown, so a demo verdict never passes as
+    // an LLM judgement.
+    if (args.scoredBy) {
+      summary.scoredBy = args.scoredBy;
+      summary.scoredByNote = args.scoredByNote || "";
+    }
     screen.status = "scored";
     screen.summary = summary;
     if (this.currentScreenId === screen.id) this.currentScreenId = null;
@@ -322,6 +378,20 @@ export class App {
     return { ok: true };
   }
 
+  /** Add or remove a scored screen from the side-by-side comparison. */
+  setCompare(screenId, on) {
+    if (on) this.compareSelection.add(screenId);
+    else this.compareSelection.delete(screenId);
+    this.renderDashboard();
+  }
+
+  /** Scored screens after the dashboard's verdict filter. */
+  dashboardFiltered() {
+    const scored = this.screens.filter((s) => s.status === "scored");
+    if (this.dashboardFilter === "all") return scored;
+    return scored.filter((s) => s.summary.recommendation === this.dashboardFilter);
+  }
+
   // ---- bookings ------------------------------------------------------------
 
   checkBooking(details) {
@@ -353,7 +423,7 @@ export class App {
     const check = this.checkBooking(details);
     if (!check.ok) return check;
     const booking = {
-      id: `BK-${App.now().getTime().toString(36).toUpperCase()}`,
+      id: App.nextId("BK"),
       candidateName: check.candidateName,
       roleId: check.roleId,
       roleTitle: check.roleTitle,
@@ -487,38 +557,142 @@ export class App {
       box.append(App.element("p", "Nothing yet. Start a screen above, or book a slot — scored screens and bookings will show up here.", "muted"));
       return;
     }
-    for (const screen of scored) {
-      const s = screen.summary;
-      const card = App.element("article", undefined, "summary-card");
-      const badge = App.element("span", s.recommendation, `badge ${s.recommendation === "Strong yes" ? "yes-strong" : s.recommendation === "Yes" ? "yes" : "no"}`);
-      const head = App.element("div", undefined, "summary-head");
-      head.append(App.element("h3", `${s.candidateName} · ${s.roleTitle}`), badge);
-      card.append(head);
-      card.append(App.element("p", `Overall ${s.overallScore} / 5 · ${s.screenId} · scored ${s.scoredAt}`, "muted"));
-      if (s.scoredBy === "heuristic-demo") {
-        card.append(App.element("p", "Demo score — heuristic draft scorer, not an LLM judgement and not a hiring decision.", "muted"));
+    // Verdict filter + compare, above the cards.
+    if (scored.length > 0) {
+      const tools = App.element("div", undefined, "dashboard-tools");
+      const filterLabel = App.element("label", "Show: ", "dashboard-filter-label");
+      const filter = document.createElement("select");
+      filter.id = "dashboard-filter";
+      for (const [value, label] of [["all", "All verdicts"], ["Strong yes", "Strong yes"], ["Yes", "Yes"], ["No", "No"]]) {
+        const option = App.element("option", label);
+        option.value = value;
+        if (value === this.dashboardFilter) option.selected = true;
+        filter.append(option);
       }
-      const table = App.element("table", undefined, "scores-table");
-      const thead = App.element("thead");
-      const headerRow = App.element("tr");
-      headerRow.append(App.element("th", "Dimension"), App.element("th", "Score"));
-      thead.append(headerRow);
-      const tbody = App.element("tbody");
-      for (const dim of Object.values(s.dimensionScores)) {
-        const row = App.element("tr");
-        row.append(App.element("td", dim.name), App.element("td", `${dim.score} / 5`));
-        tbody.append(row);
-      }
-      table.append(thead, tbody);
-      card.append(table);
-      card.append(App.element("p", `Strengths: ${s.strengths.join("; ")}`));
-      card.append(App.element("p", `Risks: ${s.risks.join("; ")}`));
-      box.append(card);
+      filter.value = this.dashboardFilter;
+      filter.addEventListener("change", (event) => {
+        this.dashboardFilter = event.target.value;
+        this.renderDashboard();
+      });
+      filterLabel.append(filter);
+      tools.append(filterLabel);
+      const count = App.element("span", `${this.dashboardFiltered().length} of ${scored.length} screens shown`, "muted");
+      tools.append(count);
+      box.append(tools);
+    }
+    const shown = this.dashboardFiltered();
+    for (const screen of shown) {
+      box.append(this.summaryCard(screen));
+    }
+    if (shown.length === 0 && scored.length > 0) {
+      box.append(App.element("p", `No screens with the verdict "${this.dashboardFilter}" yet.`, "muted"));
+    }
+    // Side-by-side comparison of the ticked screens.
+    const compared = shown.filter((s) => this.compareSelection.has(s.id));
+    if (compared.length >= 2) {
+      box.append(this.compareTable(compared));
+    } else if (this.compareSelection.size > 0 && shown.length > 0) {
+      box.append(App.element("p", "Tick at least two screens to compare them side by side.", "muted"));
     }
     for (const booking of this.bookings) {
       const line = App.element("p", `Booked: ${booking.candidateName} · ${booking.roleTitle} · ${booking.date} ${booking.time} SGT · ${booking.id}`, "booking-line");
       box.append(line);
     }
+  }
+
+  /** One scored screen's card: verdict badge, overall ring, per-dimension gauges, actions. */
+  summaryCard(screen) {
+    const s = screen.summary;
+    const card = App.element("article", undefined, "summary-card");
+    const badge = App.element("span", s.recommendation, `badge ${s.recommendation === "Strong yes" ? "yes-strong" : s.recommendation === "Yes" ? "yes" : "no"}`);
+    const head = App.element("div", undefined, "summary-head");
+    head.append(App.element("h3", `${s.candidateName} · ${s.roleTitle}`), badge);
+    card.append(head);
+    card.append(App.element("p", `Overall ${s.overallScore} / 5 · ${s.screenId} · scored ${s.scoredAt}`, "muted"));
+    if (s.scoredBy === "heuristic-demo") {
+      card.append(App.element("p", "Demo score — heuristic draft scorer, not an LLM judgement and not a hiring decision.", "muted"));
+    } else if (s.scoredBy) {
+      card.append(App.element("p", s.scoredByNote || "Demo score — not an LLM judgement and not a hiring decision.", "muted"));
+    }
+    // Overall ring (conic-gradient) + per-dimension gauge bars.
+    const gauges = App.element("div", undefined, "gauges");
+    const ring = App.element("div", undefined, "gauge-ring");
+    const pct = Math.round((s.overallScore / 5) * 100);
+    ring.style.background = `conic-gradient(var(--primary) ${pct}%, var(--line) ${pct}% 100%)`;
+    const ringInner = App.element("div", undefined, "gauge-ring-inner");
+    ringInner.append(App.element("strong", String(s.overallScore)), App.element("span", "overall / 5"));
+    ring.append(ringInner);
+    gauges.append(ring);
+    const bars = App.element("div", undefined, "gauge-bars");
+    for (const dim of Object.values(s.dimensionScores)) {
+      const row = App.element("div", undefined, "gauge-row");
+      row.append(App.element("span", dim.name, "gauge-label"));
+      const track = App.element("div", undefined, "gauge-track");
+      const fill = App.element("div", undefined, "gauge-fill");
+      fill.style.width = `${Math.round((dim.score / 5) * 100)}%`;
+      track.append(fill);
+      row.append(track);
+      row.append(App.element("span", `${dim.score} / 5`, "gauge-value"));
+      bars.append(row);
+    }
+    gauges.append(bars);
+    card.append(gauges);
+    card.append(App.element("p", `Strengths: ${s.strengths.join("; ")}`));
+    card.append(App.element("p", `Risks: ${s.risks.join("; ")}`));
+    // Card actions: compare tick, print, download.
+    const actions = App.element("div", undefined, "summary-actions");
+    const compareLabel = App.element("label", "Compare", "compare-label");
+    const compareBox = document.createElement("input");
+    compareBox.type = "checkbox";
+    compareBox.checked = this.compareSelection.has(screen.id);
+    compareBox.addEventListener("change", (event) => this.setCompare(screen.id, event.target.checked));
+    compareLabel.append(compareBox);
+    actions.append(compareLabel);
+    const printButton = App.element("button", "Print report", "btn-ghost");
+    printButton.type = "button";
+    printButton.addEventListener("click", () => {
+      if (typeof window !== "undefined" && window.print) window.print();
+    });
+    actions.append(printButton);
+    const downloadButton = App.element("button", "Download summary (.md)", "btn-ghost");
+    downloadButton.type = "button";
+    downloadButton.addEventListener("click", () => {
+      if (typeof Blob === "undefined" || typeof URL === "undefined" || !URL.createObjectURL) return;
+      const blob = new Blob([summaryToMarkdown(s)], { type: "text/markdown" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${s.screenId}-summary.md`;
+      if (link.click) link.click();
+    });
+    actions.append(downloadButton);
+    card.append(actions);
+    return card;
+  }
+
+  /** Side-by-side table for the compared screens: one column per candidate. */
+  compareTable(screens) {
+    const wrap = App.element("div", undefined, "compare-wrap");
+    wrap.append(App.element("h3", `Compare: ${screens.map((s) => s.summary.candidateName).join(" vs ")}`));
+    const table = App.element("table", undefined, "compare-table");
+    const head = App.element("tr");
+    head.append(App.element("th", "Dimension"));
+    for (const screen of screens) head.append(App.element("th", `${screen.summary.candidateName} (${screen.summary.recommendation})`));
+    table.append(head);
+    const overall = App.element("tr");
+    overall.append(App.element("td", "Overall"));
+    for (const screen of screens) overall.append(App.element("td", `${screen.summary.overallScore} / 5`));
+    table.append(overall);
+    for (const dim of RUBRIC.dimensions) {
+      const row = App.element("tr");
+      row.append(App.element("td", dim.name));
+      for (const screen of screens) {
+        const v = screen.summary.dimensionScores[dim.id];
+        row.append(App.element("td", v ? `${v.score} / 5` : "—"));
+      }
+      table.append(row);
+    }
+    wrap.append(table);
+    return wrap;
   }
 
   onBookingSubmit(event) {

@@ -34,9 +34,9 @@ then the network name).
 | `role_guide` | Role / JD / rubric / process questions, from tool results only |
 | `screener` | Runs the five-question screen, one question at a time, max one follow-up each, 8-minute budget |
 | `scorer` | Scores a finished screen 1–5 per rubric dimension and saves the summary |
-| `scheduler` | Books screen slots; asks the guesthouse peer about stays for onsite candidates |
+| `scheduler` | Books screen slots; asks the workspace peer about desks for onsite candidates |
 
-Partner: `tidewhistle_guesthouse` (Tidewhistle Guesthouse) — the visitor
+Partner: `tidewhistle_guesthouse` (Tidewhistle Workspace, a coworking space) — the visitor
 agrees on a consent card before any contact; the request carries dates and
 headcount only, never names, emails, phone numbers or booking codes.
 
@@ -92,10 +92,10 @@ Never edit the generated files by hand (`screenroom.network.json`,
 
 ## Linked site
 
-- **Tidewhistle Guesthouse** — peer network
-  `http://127.0.0.1:8080/tidewhistle_guesthouse` locally (a verbatim copy of
-  the spec repo's `examples/guesthouse_agentified/`, kept in `../tidewhistle/`;
-  to be hosted as its own site before submission). Serve it with the command
+- **Tidewhistle Workspace** — peer network (a coworking space, rethemed from the
+  spec repo's `examples/guesthouse_agentified/`; kept in `../tidewhistle/`)
+  `https://tidewhistle-guesthouse.pages.dev/tidewhistle_guesthouse` live
+  (`http://127.0.0.1:8080/tidewhistle_guesthouse` locally). Serve it with the command
   above: on one host name the key cookie would reach the partner, so the two
   sites run under different host names (`localhost` vs `127.0.0.1`).
 - The consent card shows the partner's label, host and the first 140 characters
@@ -103,8 +103,8 @@ Never edit the generated files by hand (`screenroom.network.json`,
   that host until the page is reloaded.
 - A request contains exact dates and headcount only. The partner's network runs
   in this browser on the visitor's key, with only the reads its bridge shares
-  (rooms, policies, availability, quotes). A call costs more than the card's
-  token estimate. The partner shares no write, so it cannot book a room from
+  (desks, meeting rooms, availability, quotes). A call costs more than the card's
+  token estimate. The partner shares no write, so it cannot book a desk from
   here — it answers what it offers, and the visitor books with them directly.
 
 ## How others find the site
@@ -124,11 +124,11 @@ Access-Control-Allow-Origin: *
 ```
 
 on `agent-manifest.json`, `screenroom.network.json`, `links.json`,
-`agent-mcp.json`, `.well-known/*` and `bridge/*`. Before hosting, replace the
-local partner URL (`http://127.0.0.1:8080/tidewhistle_guesthouse`) with the
-guesthouse's https network URL in `screenroom.hocon` (`tools` +
-`link_labels`) and in `agent-manifest.json` (`allowed_peers`), then rebuild and
-re-run `check_partner.mjs` on that URL.
+`agent-mcp.json`, `.well-known/*` and `bridge/*`. Live on Cloudflare Pages at
+`https://screenroom-5br.pages.dev/`; the partner URL is the workspace's https
+network URL in `screenroom.hocon` (`tools` + `link_labels`) and in
+`agent-manifest.json` (`allowed_peers`) — rebuild and re-run
+`check_partner.mjs` on that URL after any change.
 
 ## Limits
 

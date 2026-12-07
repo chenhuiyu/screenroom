@@ -1,6 +1,6 @@
 // The read actions this site shares with other agent sites, through its action bridge.
 // bridge/agent-manifest.json loads this module in the bridge frame, which has no booking
-// page. So it reads the guesthouse data and a fresh reservation book, and fetches the
+// page. So it reads the workspace data and a fresh reservation book, and fetches the
 // page's HTML for its facts. Each action has the name the page's own action has
 // (site-actions.js), so the network's instructions fit both.
 import { BookingPage } from "../js/booking-page.js";
@@ -11,9 +11,9 @@ import { ReservationBook } from "../js/reservation-book.js";
 import { trustedHtml } from "../runtime/trusted-types.js";
 
 /**
- * Shares four reads with the partner sites that call this site's network: the rooms with
- * today's date and the page's facts, the house policies, the free rooms for a stay, and
- * the price of a stay.
+ * Shares four reads with the partner sites that call this site's network: the spaces with
+ * today's date and the page's facts, the workspace policies, the free spaces for a booking, and
+ * the price of a booking.
  *
  * A partner's agent calls them from the partner's page, and each call runs here, in a
  * hidden frame on this site's origin. The reservation book starts from the site's fixed
@@ -47,7 +47,7 @@ class BridgeActions {
   }
 
   /**
-   * List the ids of the rooms or the extras.
+   * List the ids of the spaces or the extras.
    *
    * :param list: GuesthouseData.ROOMS or GuesthouseData.EXTRAS.
    * :return: The ids.
@@ -84,12 +84,12 @@ class BridgeActions {
       type: "integer",
       minimum: 0,
       maximum: 20,
-      description: "Number of guests the visitor gave, counted as the house policies say.",
+      description: "Number of people the visitor gave, counted as the workspace policies say.",
     };
   }
 
   /**
-   * Describe a stay in one room: room, dates, guests and extras, as the page's actions do.
+   * Describe a booking in one space: space, dates, people and extras, as the page's actions do.
    *
    * :return: The schema's properties.
    */
@@ -98,10 +98,10 @@ class BridgeActions {
       roomId: {
         type: "string",
         enum: BridgeActions.ids(GuesthouseData.ROOMS),
-        description: "Room id from website_get_guesthouse_state.",
+        description: "Space id from website_get_guesthouse_state.",
       },
-      checkIn: BridgeActions.dateField("Check-in date the visitor wants, YYYY-MM-DD."),
-      checkOut: BridgeActions.dateField("Check-out date the visitor wants, YYYY-MM-DD."),
+      checkIn: BridgeActions.dateField("Start date the visitor wants, YYYY-MM-DD."),
+      checkOut: BridgeActions.dateField("End date the visitor wants, YYYY-MM-DD."),
       guests: BridgeActions.guestsField(),
       extras: {
         type: "array",
@@ -123,7 +123,7 @@ class BridgeActions {
   static readStateAction() {
     return {
       name: "get_guesthouse_state",
-      description: "Read the rooms (beds, guest limit, rates, amenities, access, pets), extras, fees, stay limits, arrival times, cancellation fees, today's date and the home page's facts (contact, payment, changing a booking, tours, getting here, demo note). It does not show which rooms are free. Work out dates from today's date here.",
+      description: "Read the spaces (seating, seat limit, rates, amenities, access, pets), extras, fees, booking limits, arrival times, cancellation fees, today's date and the home page's facts (contact, payment, changing a booking, tours, getting here, demo note). It does not show which spaces are free. Work out dates from today's date here.",
       effect: "read",
       availability: "bridge",
       callerOrigins: BridgeActions.CALLERS,
@@ -156,7 +156,7 @@ class BridgeActions {
   static readPoliciesAction() {
     return {
       name: "get_house_policies",
-      description: "Read the house policies page: check-in and check-out, length of stay, cancellation and changes, fees and payment, pets, quiet hours, children and who counts as a guest, and accessibility. Returns each section's text, table rows and links. When children come, call it with your first read: it says who counts as a guest.",
+      description: "Read the workspace policies page: arrival and departure, length of booking, cancellation and changes, fees and payment, pets, quiet zones, visitors and who counts as a person, and accessibility. Returns each section's text, table rows and links. When children come, call it with your first read: it says who counts as a person.",
       effect: "read",
       availability: "bridge",
       callerOrigins: BridgeActions.CALLERS,
@@ -187,7 +187,7 @@ class BridgeActions {
   static searchRoomsAction() {
     return {
       name: "search_rooms",
-      description: "Find the rooms that are free for a stay and fit the guests, each with its price for the nights, cleaning fee and tourist tax, without extras. Changes nothing. Returns ok false with the site's reason when the dates or guests break a booking rule.",
+      description: "Find the spaces that are free for a booking and fit the people, each with its price for the days, cleaning fee and workspace levy, without extras. Changes nothing. Returns ok false with the site's reason when the dates or people break a booking rule.",
       effect: "read",
       availability: "bridge",
       callerOrigins: BridgeActions.CALLERS,
@@ -224,7 +224,7 @@ class BridgeActions {
   static quoteStayAction() {
     return {
       name: "quote_stay",
-      description: "Price a stay in one room with extras, line by line, after checking the booking rules and that the room is free. Changes nothing. Returns ok false with the site's reason otherwise.",
+      description: "Price a booking in one space with extras, line by line, after checking the booking rules and that the space is free. Changes nothing. Returns ok false with the site's reason otherwise.",
       effect: "read",
       availability: "bridge",
       callerOrigins: BridgeActions.CALLERS,
@@ -239,10 +239,10 @@ class BridgeActions {
   }
 
   /**
-   * Price a stay through a fresh reservation book, with the page's own code.
+   * Price a booking through a fresh reservation book, with the page's own code.
    *
-   * :param args: The validated stay.
-   * :return: The priced stay, or ok false with a reason.
+   * :param args: The validated booking.
+   * :return: The priced booking, or ok false with a reason.
    */
   static quoteStay(args) {
     return BridgeActions.pageWithoutDocument().quoteStay(args);

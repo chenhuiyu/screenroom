@@ -2,8 +2,8 @@ import { Calendar } from "./calendar.js";
 import { GuesthouseData } from "./guesthouse-data.js";
 
 /**
- * The guesthouse's booking rules. Each check returns an object that maps a
- * form field name to a message for the guest. An empty object means the input
+ * The workspace's booking rules. Each check returns an object that maps a
+ * form field name to a message for the visitor. An empty object means the input
  * follows the rules.
  *
  * Guest details are checked without the spaces around them, the same way the
@@ -11,34 +11,34 @@ import { GuesthouseData } from "./guesthouse-data.js";
  */
 export class StayRules {
   /**
-   * Check a stay's dates, guests and extras. Without a room, guests are
-   * checked against the largest room.
+   * Check a booking's dates, people and extras. Without a space, people are
+   * checked against the largest space.
    *
-   * :param stay: check-in, check-out, guests and extra ids
-   * :param room: the chosen room, or null when searching every room
+   * :param stay: start date, end date, guests and extra ids
+   * :param room: the chosen space, or null when searching every space
    * :return: messages by field name
    */
   static checkStay(stay, room) {
     const errors = {};
     if (!Calendar.isDate(stay.checkIn)) {
-      errors.checkIn = "Choose a check-in date.";
+      errors.checkIn = "Choose a start date.";
     } else if (stay.checkIn < Calendar.today()) {
-      errors.checkIn = "Check-in can't be in the past.";
+      errors.checkIn = "The start date can't be in the past.";
     }
     const checkOutProblem = StayRules.checkOutProblem(stay.checkIn, stay.checkOut);
     if (checkOutProblem) errors.checkOut = checkOutProblem;
-    let maxGuests = 0;
+    let maxSeats = 0;
     for (const option of room ? [room] : GuesthouseData.ROOMS) {
-      maxGuests = Math.max(maxGuests, option.maxGuests);
+      maxSeats = Math.max(maxSeats, option.maxSeats);
     }
     // A count sent as text, such as "2", gets its own message.
     if (!Number.isInteger(stay.guests)) {
-      errors.guests = "The number of guests must be a whole number, such as 2.";
+      errors.guests = "The number of people must be a whole number, such as 2.";
     } else if (stay.guests < 1) {
-      errors.guests = "Choose at least 1 guest.";
-    } else if (stay.guests > maxGuests) {
-      const rooms = room ? `The ${room.name}` : "Our largest room";
-      errors.guests = `${rooms} sleeps up to ${maxGuests} guests.`;
+      errors.guests = "Choose at least 1 person.";
+    } else if (stay.guests > maxSeats) {
+      const rooms = room ? `The ${room.name}` : "Our largest space";
+      errors.guests = `${rooms} seats up to ${maxSeats} people.`;
     }
     const extrasProblem = StayRules.extrasProblem(stay.extras || []);
     if (extrasProblem) errors.extras = extrasProblem;
@@ -71,26 +71,26 @@ export class StayRules {
   }
 
   /**
-   * Check the check-out date and the stay's length: check-out after check-in,
+   * Check the end date and the booking's length: end date after start date,
    * the Saturday minimum and the online maximum.
    *
-   * :param checkIn: the arrival date
-   * :param checkOut: the departure date
-   * :return: a message, or an empty string when check-out is fine
+   * :param checkIn: the first date
+   * :param checkOut: the last date
+   * :return: a message, or an empty string when the end date is fine
    */
   static checkOutProblem(checkIn, checkOut) {
-    if (!Calendar.isDate(checkOut)) return "Choose a check-out date.";
-    // A bad check-in date gets its own message.
+    if (!Calendar.isDate(checkOut)) return "Choose an end date.";
+    // A bad start date gets its own message.
     if (!Calendar.isDate(checkIn)) return "";
     const count = Calendar.daysBetween(checkIn, checkOut);
-    if (count < 1) return "Check-out must be after check-in.";
-    if (count > GuesthouseData.MAX_NIGHTS) {
-      return `You can book up to ${GuesthouseData.MAX_NIGHTS} nights online. Call us for longer stays.`;
+    if (count < 1) return "The end date must be after the start date.";
+    if (count > GuesthouseData.MAX_DAYS) {
+      return `You can book up to ${GuesthouseData.MAX_DAYS} days online. Call us for longer bookings.`;
     }
-    for (let night = checkIn; night < checkOut; night = Calendar.addDays(night, 1)) {
+    for (let day = checkIn; day < checkOut; day = Calendar.addDays(day, 1)) {
       // Day 6 is Saturday.
-      if (Calendar.toDate(night).getUTCDay() === 6 && count < GuesthouseData.SATURDAY_MIN_NIGHTS) {
-        return `Stays that include a Saturday night need at least ${GuesthouseData.SATURDAY_MIN_NIGHTS} nights.`;
+      if (Calendar.toDate(day).getUTCDay() === 6 && count < GuesthouseData.SATURDAY_MIN_DAYS) {
+        return `Bookings that include a Saturday need at least ${GuesthouseData.SATURDAY_MIN_DAYS} days.`;
       }
     }
     return "";

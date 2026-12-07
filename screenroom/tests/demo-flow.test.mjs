@@ -191,17 +191,17 @@ test("demo flow: peer leg wiring — closed peer policy, consent card, dates-onl
   // The network names the guesthouse tool and the hocon labels it for the card.
   const front = network.getAgentSpec(network.findFrontMan());
   assert.ok((front.tools || []).some((ref) => String(ref) === PEER_NETWORK), "the front agent has no partner tool for Tidewhistle");
-  assert.ok(hocon.includes(`"${PEER_NETWORK}": "Tidewhistle Guesthouse"`));
+  assert.ok(hocon.includes(`"${PEER_NETWORK}": "Tidewhistle Workspace"`));
   // The request the scheduler would send: exact dates + headcount only, under
   // the 140 characters the consent card shows. No names, emails, phone numbers
   // or booking codes ever cross to the partner.
-  const request = "What rooms are free Dec 18-20 for 1 guest, and what do they cost?";
+  const request = "What desks are free Dec 18 for 1 person, and what do they cost?";
   assert.ok(request.length <= 140, `request is ${request.length} chars, more than the card shows`);
   assert.ok(!/alex|chen|@|\+?\d[\d -]{7,}|BK-|SCR-/i.test(request), "the request leaks personal data");
   // The consent card gets focus while it waits, and the answer comes back as given.
   const card = new StubElement("div");
   const title = new StubElement("div");
-  title.textContent = "Contact Tidewhistle Guesthouse on your behalf?";
+  title.textContent = "Contact Tidewhistle Workspace on your behalf?";
   card.provide(".ns-consent-title", [title]);
   document.provide("#ns-msgs .ns-consent", [card]);
   document.provide("#ns-input", [new StubElement("textarea")]);
@@ -209,7 +209,7 @@ test("demo flow: peer leg wiring — closed peer policy, consent card, dates-onl
   AssistantMount.defaultConsent = () => new Promise((res) => { resolveCard = res; });
   const consentP = AssistantMount.consent({
     kind: "network",
-    peerLabel: "Tidewhistle Guesthouse",
+    peerLabel: "Tidewhistle Workspace",
     peerOrigin: "tidewhistle-guesthouse.pages.dev",
     requestText: request,
   });

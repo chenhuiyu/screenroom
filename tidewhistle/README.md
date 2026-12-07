@@ -1,19 +1,19 @@
-# Tidewhistle Guesthouse, agentified
+# Tidewhistle Workspace, agentified
 
-The Tidewhistle Guesthouse website with an assistant built into the page. The
-site has rooms, an availability search, a booking form and "Manage my booking",
-plus a page of house policies. The assistant runs in the visitor's browser,
+The Tidewhistle Workspace website with an assistant built into the page. The
+site has spaces, an availability search, a booking form and "Manage my booking",
+plus a page of workspace policies. The assistant runs in the visitor's browser,
 uses the visitor's own LLM API key, answers from the site's real data and calls
 the site's own functions to search, price, fill in the booking form, book and
 cancel. Other agent sites can call
 its network (see "Linked sites"). It uses plain
 HTML, CSS and JavaScript modules with no dependencies or build step. It was
-made from `examples/guesthouse` with the agentify-website skill.
+made with the agentify-website skill.
 
 From the repository root, run:
 
 ```shell
-node skills/agentify-website/scripts/serve_site.mjs examples/guesthouse_agentified --port 8080
+node spec-repo/skills/agentify-website/scripts/serve_site.mjs tidewhistle --port 8080
 ```
 
 Open http://127.0.0.1:8080/, the address it prints. The skill's server sends
@@ -23,38 +23,38 @@ don't run JavaScript modules from `file://` pages.
 
 ## Try it
 
-1. Browse the four rooms: beds, guest limits, rates, amenities, access and pets.
-2. Under **Check availability**, choose check-in and check-out dates and the
-   number of guests, then select **Search rooms** to see the free rooms and
-   what each stay costs.
-3. Select **Book the ...** on a result. The booking form takes the room, dates
-   and guests. Change any of them or tick extras, and the itemized price
+1. Browse the four spaces: seating, seat limits, rates, amenities, access and pets.
+2. Under **Check availability**, choose start and end dates and the
+   number of people, then select **Search spaces** to see the free spaces and
+   what each booking costs.
+3. Select **Book the ...** on a result. The booking form takes the space, dates
+   and people. Change any of them or tick extras, and the itemized price
    updates.
 4. Add your name, email, an optional phone number, your arrival time and any
    special requests, then select **Confirm booking** to get a confirmation code.
 5. Under **Manage my booking**, enter the code and your last name to see the
    booking and what cancelling it today would cost, then cancel it.
-6. Under **Ask Tidewhistle Guesthouse**, open **⚙ AI model settings**, paste
+6. Under **Ask Tidewhistle Workspace**, open **⚙ AI model settings**, paste
    your own [Otari](https://otari.ai) API key and select **Save and start**. The
    site uses hosted Otari (`https://api.otari.ai/api/v1`) with
    `alibaba/qwen3.8-flash` by default. For another provider, select it in the
    panel, which fills in its provider URL and model. Then ask, for example,
-   "Is any room free for two guests for three nights starting three weeks from
+   "Is any space free for two people for three days starting three weeks from
    today?" The browser asks you to confirm before the assistant books or
    cancels anything. On `127.0.0.1` the runtime also keeps the key in a cookie
    that other local sites can read, so use a key with a low spending limit.
    Afterwards, delete the saved setup and close the tab: the tab keeps using the
    key until it is closed.
 
-Other guests' bookings fill some nights over the next 60 days. To try
+Other visitors' bookings fill some days over the next 60 days. To try
 **Manage my booking** without booking first, use code `TW-7KQ2` and last name
-`Pell`. That stay starts today, so cancelling it costs the full room charge.
+`Pell`. That booking starts today, so cancelling it costs the full space charge.
 
-[policies.html](policies.html) covers check-in and check-out times, length of
-stay, the cancellation policy, fees and payment, pets, quiet hours, children
+[policies.html](policies.html) covers arrival and departure, length of
+booking, the cancellation policy, fees and payment, pets, quiet zones, visitors
 and accessibility.
 
-Prices are in USD. Bookings stay in page memory: refreshing the page clears new
+Prices are in USD. Bookings live in page memory: refreshing the page clears new
 bookings and cancellations and restores the existing ones. No payment is
 collected and nothing is booked. The assistant sends your messages and the page
 data it reads to the LLM provider you choose.
@@ -62,7 +62,7 @@ data it reads to the LLM provider you choose.
 ## Linked sites
 
 This site calls no partner sites. Other agent sites can call its network:
-ScreenRoom asks it about stays for candidates flying in for an onsite
+ScreenRoom asks it about desks and rooms for candidates flying in for an onsite
 interview. Serve it from the repository root:
 
 ```shell
@@ -89,8 +89,8 @@ from this page. It should do the same when the partner is not running.
 Other agent sites can call this network at
 `http://127.0.0.1:8080/tidewhistle_guesthouse`. It then runs in their
 visitor's browser with the reads this site shares with the tour site and the
-pizza site in `bridge/bridge-actions.js`: the rooms and terms, the house
-policies, the free rooms for a stay and its price. Bookings stay on this page.
+pizza site in `bridge/bridge-actions.js`: the spaces and terms, the workspace
+policies, the free spaces for a booking and its price. Bookings live only on this page.
 Their visitor also gets a card for each partner this network asks.
 
 ## Tests
@@ -98,7 +98,7 @@ Their visitor also gets a card for each partner this network asks.
 From the repository root:
 
 ```shell
-node --test "examples/guesthouse_agentified/tests/*.test.mjs"
+node --test "tidewhistle/tests/*.test.mjs"
 ```
 
 The tests use the real runtime and page code with a scripted model, and call no
@@ -115,19 +115,19 @@ skill's `references/bundle_and_hosting.md` for `get_guesthouse_state`:
 
 ## Files
 
-- `index.html`: rooms, availability search, booking form, manage booking and
+- `index.html`: spaces, availability search, booking form, manage booking and
   the assistant section.
-- `policies.html`: house policies and fees.
+- `policies.html`: workspace policies and fees.
 - `styles.css`: shared responsive styles, with the assistant's styles at the
   end. They load nothing from other servers.
 - `fonts/`: the Fredoka and Nunito fonts, with their SIL Open Font License files.
-- `img/`: the pictures on the room cards.
+- `img/`: the pictures on the space cards.
 - `favicon.svg`: the site icon, also shown before the site's name and the
   assistant's replies.
 - `js/app.js`: starts the page and keeps it as `App.page`.
 - `js/booking-page.js`: renders the page, connects its forms and buttons to the
   operations, and gives the assistant the same operations.
-- `js/booking-facts.js`: rooms, prices and bookings as plain JSON, with the
+- `js/booking-facts.js`: spaces, prices and bookings as plain JSON, with the
   words, dates and amounts the page shows.
 - `js/house-policies.js`: reads the policies from `policies.html` for the
   assistant.
@@ -136,7 +136,7 @@ skill's `references/bundle_and_hosting.md` for `get_guesthouse_state`:
 - `js/price-calculator.js`: itemized prices.
 - `js/calendar.js`: date helpers, including the one place the site reads
   today's date.
-- `js/guesthouse-data.js`: rooms, extras, fees, cancellation tiers and existing
+- `js/guesthouse-data.js`: spaces, extras, fees, cancellation tiers and existing
   bookings.
 - `site.js`: boots the assistant and shows its confirmation dialog.
 - `chat-follow.js`: keeps the newest chat message in view. The chat grows with the
@@ -154,22 +154,22 @@ skill's `references/bundle_and_hosting.md` for `get_guesthouse_state`:
 - `runtime/`: the browser runtime, copied unchanged from the skill.
 - `tests/`: Node tests with a DOM stand-in and a scripted model.
 
-`GuesthouseData` holds the rooms (id, name, beds, maximum guests, nightly and
+`GuesthouseData` holds the spaces (id, name, seating, maximum seats, daily and
 weekend rates in integer cents, amenities, accessibility and whether dogs are
-allowed), the extras, the cleaning fee, the tourist tax, the stay limits, the
-arrival times guests can choose, the cancellation tiers and the existing
+allowed), the extras, the cleaning fee, the workspace levy, the booking limits,
+the arrival times visitors can choose, the cancellation tiers and the existing
 bookings, dated relative to today. A booking's arrival time must be one of
-`ARRIVAL_TIMES`, word for word: "3 pm to 5 pm", "5 pm to 7 pm",
-"7 pm to 9 pm" or "After 9 pm (self check-in)".
+`ARRIVAL_TIMES`, word for word: "8 am to 10 am", "10 am to 12 pm",
+"12 pm to 2 pm" or "After 2 pm".
 
 `ReservationBook` runs the operations. Each one returns an object, and when the
 input breaks a rule that object holds `errors`, a message for each form field:
 
 - `search(checkIn, checkOut, guests)` lists the free rooms with a price for
   each.
-- `quote(stay)` prices a room, dates, guests and extras, line by line.
+- `quote(stay)` prices a space, dates, people and extras, line by line.
 - `checkPlace(stay, guest)` checks a booking without placing it.
-- `place(stay, guest)` runs `checkPlace`, then books the stay and returns it
+- `place(stay, guest)` runs `checkPlace`, then books the space and returns it
   with a confirmation code.
 - `lookUp(code, lastName)` finds a booking and what cancelling it today costs.
 - `checkCancel(code, lastName, expectedFee)` checks a cancellation without
@@ -179,19 +179,19 @@ input breaks a rule that object holds `errors`, a message for each form field:
   cents the guest was shown. The fee depends on today's date. If it is no
   longer `expectedFee`, `cancel` refuses and changes nothing.
 
-A stay has a `roomId`, the `checkIn` and `checkOut` dates as `"YYYY-MM-DD"`,
+A booking has a `roomId`, the `checkIn` and `checkOut` dates as `"YYYY-MM-DD"`,
 `guests` as a whole number and `extras` as a list of extra ids, each listed
 once. A guest has `firstName`, `lastName`, `email`, an optional `phone`,
 `arrival` and optional `requests`. `place` trims the guest's details before it
 checks and stores them, as the booking form does.
 
-`StayRules` checks that check-in is not in the past, check-out is after
-check-in, stays with a Saturday night are at least 2 nights, stays are at most
-14 nights, guests fit the room and the email is valid. `ReservationBook` also
-makes sure bookings for the same room don't overlap.
+`StayRules` checks that the start date is not in the past, the end date is after
+the start date, bookings with a Saturday are at least 2 days, bookings are at most
+14 days, people fit the space and the email is valid. `ReservationBook` also
+makes sure bookings for the same space don't overlap.
 
 `BookingPage` calls these operations from the page. `chooseRoom(roomId)` and
-`updateDraft()` keep the booking draft (room, dates, guests and extras) in step
+`updateDraft()` keep the booking draft (space, dates, people and extras) in step
 with the booking form, and its price on screen. After a booking or a
 cancellation, the page runs the last search again and re-prices the draft.
 The assistant calls `readState()`, `searchRooms`, `quoteStay`, `fillDraft`,

@@ -3,7 +3,7 @@
 // "actions.agentTools" become model tools, called website_<name>.
 //
 // Each action wraps an operation of the running booking page (App.page) or the house
-// policies reader. The business rules stay in js/reservation-book.js and js/stay-rules.js.
+// policies reader. The business rules live in js/reservation-book.js and js/stay-rules.js.
 // Operations return {ok: false, reason, field, errors} when they refuse input, before
 // changing anything. A throw is reported as "unknown".
 // js/app.js is imported by the same URL that index.html uses, so there is one page state.
@@ -12,7 +12,7 @@ import { GuesthouseData } from "./js/guesthouse-data.js";
 import { HousePolicies } from "./js/house-policies.js";
 
 /**
- * Describes the guesthouse's operations as actions the agents can call.
+ * Describes the workspace's operations as actions the agents can call.
  *
  * Each action wraps a function the page already uses, so the assistant and the manual
  * UI share one set of rules. The runtime validates arguments against inputSchema before
@@ -74,12 +74,12 @@ class SiteActions {
       type: "integer",
       minimum: 0,
       maximum: 20,
-      description: "Number of guests the visitor gave, counted as the house policies say.",
+      description: "Number of people the visitor gave, counted as the workspace policies say.",
     };
   }
 
   /**
-   * Describe a room id, limited to the real rooms.
+   * Describe a space id, limited to the real spaces.
    *
    * :return: The schema.
    */
@@ -87,7 +87,7 @@ class SiteActions {
     return {
       type: "string",
       enum: SiteActions.ids(GuesthouseData.ROOMS),
-      description: "Room id from website_get_guesthouse_state.",
+      description: "Space id from website_get_guesthouse_state.",
     };
   }
 
@@ -109,15 +109,15 @@ class SiteActions {
   }
 
   /**
-   * Describe a stay in one room: room, dates, guests and extras.
+   * Describe a booking in one space: space, dates, people and extras.
    *
    * :return: The schema's properties.
    */
   static stayProperties() {
     return {
       roomId: SiteActions.roomField(),
-      checkIn: SiteActions.dateField("Check-in date the visitor wants, YYYY-MM-DD."),
-      checkOut: SiteActions.dateField("Check-out date the visitor wants, YYYY-MM-DD."),
+      checkIn: SiteActions.dateField("Start date the visitor wants, YYYY-MM-DD."),
+      checkOut: SiteActions.dateField("End date the visitor wants, YYYY-MM-DD."),
       guests: SiteActions.guestsField(),
       extras: SiteActions.extrasField(),
     };
@@ -131,7 +131,7 @@ class SiteActions {
   static readStateAction() {
     return {
       name: "get_guesthouse_state",
-      description: "Read the rooms (beds, guest limit, rates, amenities, access, pets), extras, fees, stay limits, arrival times, cancellation fees, today's date, the home page's facts (contact, payment, changing a booking, tours, getting here, demo note) and the page's state: the stay in the booking form with its total, the last search on the page, the latest booking made in this tab and the booking Manage my booking shows. It does not show other guests' bookings or which rooms are free. Work out dates from today's date here. Call it again in each turn that needs it: the visitor can also use the page.",
+      description: "Read the spaces (seating, seat limit, rates, amenities, access, pets), extras, fees, booking limits, arrival times, cancellation fees, today's date, the home page's facts (contact, payment, changing a booking, tours, getting here, demo note) and the page's state: the booking in the booking form with its total, the last search on the page, the latest booking made in this tab and the booking Manage my booking shows. It does not show other visitors' bookings or which spaces are free. Work out dates from today's date here. Call it again in each turn that needs it: the visitor can also use the page.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -159,7 +159,7 @@ class SiteActions {
   static readPoliciesAction() {
     return {
       name: "get_house_policies",
-      description: "Read the house policies page: check-in and check-out, length of stay, cancellation and changes, fees and payment, pets, quiet hours, children and who counts as a guest, and accessibility. Returns each section's text, table rows and links. When children come, call it with your first read: it says who counts as a guest.",
+      description: "Read the workspace policies page: arrival and departure, length of booking, cancellation and changes, fees and payment, pets, quiet zones, visitors and who counts as a person, and accessibility. Returns each section's text, table rows and links. When children come, call it with your first read: it says who counts as a person.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -188,7 +188,7 @@ class SiteActions {
   static searchRoomsAction() {
     return {
       name: "search_rooms",
-      description: "Find the rooms that are free for a stay and fit the guests, each with its price for the nights, cleaning fee and tourist tax, without extras. Changes nothing on the page. Returns ok false with the site's reason when the dates or guests break a booking rule.",
+      description: "Find the spaces that are free for a booking and fit the people, each with its price for the days, cleaning fee and workspace levy, without extras. Changes nothing on the page. Returns ok false with the site's reason when the dates or people break a booking rule.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -222,7 +222,7 @@ class SiteActions {
   static quoteStayAction() {
     return {
       name: "quote_stay",
-      description: "Price a stay in one room with extras, line by line, after checking the booking rules and that the room is free. Changes nothing on the page. Returns ok false with the site's reason otherwise.",
+      description: "Price a booking in one space with extras, line by line, after checking the booking rules and that the space is free. Changes nothing on the page. Returns ok false with the site's reason otherwise.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -235,10 +235,10 @@ class SiteActions {
   }
 
   /**
-   * Price a stay through the site's own quote.
+   * Price a booking through the site's own quote.
    *
-   * :param args: The validated stay.
-   * :return: The priced stay, or ok false with a reason.
+   * :param args: The validated booking.
+   * :return: The priced booking, or ok false with a reason.
    */
   static quoteStay(args) {
     return App.page.quoteStay(args);
@@ -252,7 +252,7 @@ class SiteActions {
   static fillBookingFormAction() {
     return {
       name: "fill_booking_form",
-      description: "Call it only when the visitor asks to fill the booking form. Put a stay (room, dates, guests and extras) in the booking form on the page and show its price there, so the visitor can finish the booking on the page. Replaces the stay already in the form, but not the visitor's name or contact details. It does not book. Returns the form's new stay and total, or ok false with the site's reason, changing nothing.",
+      description: "Call it only when the visitor asks to fill the booking form. Put a booking (space, dates, people and extras) in the booking form on the page and show its price there, so the visitor can finish the booking on the page. Replaces the booking already in the form, but not the visitor's name or contact details. It does not book. Returns the form's new booking and total, or ok false with the site's reason, changing nothing.",
       // "write" runs immediately. The visitor can change or clear the form on the page.
       effect: "write",
       inputSchema: {
@@ -268,8 +268,8 @@ class SiteActions {
   /**
    * Fill the booking form through the page's own draft function.
    *
-   * :param args: The validated stay.
-   * :return: The booking form's new stay and total, or ok false with a reason.
+   * :param args: The validated booking.
+   * :return: The booking form's new booking and total, or ok false with a reason.
    */
   static fillBookingForm(args) {
     return App.page.fillDraft(args);
@@ -354,11 +354,11 @@ class SiteActions {
     properties.requests = {
       type: "string",
       maxLength: 600,
-      description: "Special requests the visitor gave. Optional. The house policies say what belongs here.",
+      description: "Special requests the visitor gave. Optional. The workspace policies say what belongs here.",
     };
     return {
       name: "place_booking",
-      description: "Book a stay. First ask for any missing room, dates, guests, name, email or arrival time. In the turn you call it, first call website_get_house_policies and wait for its result: it says what goes in special requests. The browser asks the visitor to confirm. Nothing is paid online: guests pay at the guesthouse. Returns the booking with its confirmation code.",
+      description: "Book a space. First ask for any missing space, dates, people, name, email or arrival time. In the turn you call it, first call website_get_house_policies and wait for its result: it says what goes in special requests. The browser asks the visitor to confirm. Nothing is paid online: visitors pay at the front desk. Returns the booking with its confirmation code.",
       // "irreversible" makes the runtime open a confirmation dialog before execute runs.
       effect: "irreversible",
       inputSchema: {

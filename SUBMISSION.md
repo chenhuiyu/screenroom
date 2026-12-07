@@ -4,9 +4,8 @@ Fill in the bracketed URLs after hosting + recording, then paste into
 https://cognizant-agenticweb.devpost.com/ (submit by **Jan 10, 2027 SGT** —
 one day before the Jan 12 00:00 SGT deadline).
 
-**TODO — needs Yvette (none of these are done yet):** public site URL,
-YouTube video URL, 4 screenshots, public repo URL, guesthouse URL. Each is
-marked `[TODO — Yvette: …]` below with the exact item needed.
+**TODO — needs Yvette (none of these are done yet):** YouTube video URL,
+4 screenshots. The public site URL, repo URL and peer URL are filled in below.
 
 ## Title
 
@@ -20,7 +19,7 @@ on the web can call it.
 
 ## Public site URL
 
-[TODO — Yvette: Cloudflare Pages URL for the hosted ScreenRoom site, e.g. https://screenroom.pages.dev]
+https://screenroom-5br.pages.dev/
 
 ## Video (< 2 min, public YouTube)
 
@@ -34,9 +33,10 @@ or personal data visible in any shot. Save them under `docs/screenshots/`
 them to DevPost.
 
 - [TODO — Yvette: screenshot 1] `docs/screenshots/01-hero-roles.png` — home page + open roles
-- [TODO — Yvette: screenshot 2] `docs/screenshots/02-chat-screen.png` — chat mid-screen, tracker reading "Answered 2 of 5 questions."
-- [TODO — Yvette: screenshot 3] `docs/screenshots/03-summary.png` — scored summary card in the dashboard
-- [TODO — Yvette: screenshot 4] `docs/screenshots/04-consent-card.png` — peer consent card before the guesthouse call
+- [TODO — Yvette: screenshot 2] `docs/screenshots/02-demo-mode.png` — one-click demo mid-run, transcript + draft scores
+- [TODO — Yvette: screenshot 3] `docs/screenshots/03-dashboard.png` — dashboard with score gauges + side-by-side comparison
+- [TODO — Yvette: screenshot 4] `docs/screenshots/04-network-trace.png` — agent network graph + trace panel
+- [TODO — Yvette: screenshot 5] `docs/screenshots/05-consent-card.png` — peer consent card before the workspace call
 
 ## Text description (paste into DevPost)
 
@@ -60,13 +60,26 @@ risks, and next-step questions for the human interviewer. Slots are booked
 through the same assistant, with a confirmation dialog before anything
 irreversible happens.
 
+Judges can see the whole flow in 60 seconds without typing: the one-click
+demo plays a full screen for one of three fictional candidates (Maya Rao →
+Strong yes, Jordan Lee → Yes, Sam Patel → No), scoring each answer live and
+ending with the labelled demo verdict. The recruiter dashboard shows every
+scored screen with an overall-score ring and per-dimension gauges, filters by
+verdict, compares candidates side by side, and downloads a candidate's
+summary as a Markdown report. The agent network itself is visible on the
+page: an interactive graph drawn from the real manifest and network files,
+plus a step-by-step trace that shows an outside agent discovering ScreenRoom
+from its public manifest, listing roles, and checking screen status with the
+real calls on screen.
+
 And because it is an open agentic website, the screen is not locked inside
 this page. Any other agent on the web can discover ScreenRoom from its public
 `agent-manifest.json`, run its network, and ask about open roles, screen
 status and free slots. ScreenRoom does the same in reverse: when a candidate
-flies in for an onsite, it asks the Tidewhistle Guesthouse network what rooms
-it offers — after the visitor approves it on a consent card, with dates only
-and no personal details in the request.
+flies in for an onsite, it asks the Tidewhistle Workspace network — a
+coworking space next door — what desks and interview rooms it has for the
+interview day, after the visitor approves it on a consent card, with dates
+only and no personal details in the request.
 
 ### How it conforms to the spec
 
@@ -84,7 +97,7 @@ and no personal details in the request.
 - `links.json`, `bridge/` (action bridge + shared public reads) and
   `.well-known/nsdeploy/` discovery files, all served with CORS over HTTPS.
 - The network interacts with its own site (roles, screens, scores, bookings)
-  and with another agentic site (the guesthouse peer), and is callable by
+  and with another agentic site (the coworking-space peer), and is callable by
   other agentic sites — verified both ways with `check_partner.mjs`.
 
 ### Tech
@@ -95,10 +108,10 @@ BYOK for Gemini/OpenRouter — Gemini BYOK must use model
 `gemini-3.5-flash-lite` (the panel preset `models/gemini-3.8-flash` returns
 HTTP 503; `gemini-2.5-flash-lite` 404s). Scoring math calibrated offline:
 three fictional test personas land Strong yes / Yes / No exactly as expected
-(`screenroom/EVALS.md`). 34 Node tests (18 agentified + 6 scoring + 4
-demo-scoring + 6 LLM routers) run against the real runtime with a scripted
-model; `node --test tests/*.mjs` reports 39/39, the extra 5 being the
-stub-helper files counted once each as a file-level pass.
+(`screenroom/EVALS.md`). Node tests run against the real runtime with a
+scripted model (`node --test tests/*.mjs` in `screenroom/`; count in
+`screenroom/EVALS.md`); `check_partner.mjs` verifies the peer leg both ways
+against the live URLs.
 
 ### What I would do next
 
@@ -123,18 +136,18 @@ a network (travel, scheduling, background checks) can be asked the same way.
 
 ## Links
 
-- Public site: [TODO — Yvette: hosted ScreenRoom URL]
-- Code (public repo): [TODO — Yvette: public GitHub repo URL]
-- Peer site (guesthouse): [TODO — Yvette: hosted Tidewhistle URL]
+- Public site: https://screenroom-5br.pages.dev/
+- Code (public repo): https://github.com/chenhuiyu/screenroom
+- Peer site (coworking space): https://tidewhistle-guesthouse.pages.dev/
 - Demo video: [TODO — Yvette: public YouTube URL]
 
 ## Checklist before submitting
 
-- [ ] Both sites live on https, CORS headers on agent files, manifest +
+- [x] Both sites live on https, CORS headers on agent files, manifest +
       network JSON fetchable cross-origin
-- [ ] Partner URLs are the https ones (not localhost) — rebuilt after the swap
+- [x] Partner URLs are the https ones (not localhost) — rebuilt after the swap
 - [ ] Video public on YouTube, < 2:00, Yvette explaining in the browser
 - [ ] ≥ 1 screenshot uploaded
-- [ ] Repo public, MIT licence, no keys or personal data in it
+- [x] Repo public, MIT licence, no keys or personal data in it
 - [x] Otari email + problem sentence added above (Otari is the default router)
 - [ ] Submit by Jan 10, 2027 SGT

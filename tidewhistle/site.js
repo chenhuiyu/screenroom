@@ -17,7 +17,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "I can tell you about our rooms, prices and house policies, check which rooms are free, and book or cancel a stay for you.";
+  static GREETING = "I can tell you about our spaces, prices and workspace policies, check which spaces are free, and book or cancel a booking for you.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after
@@ -25,9 +25,9 @@ export class AssistantMount {
    */
   static DIALOGS = {
     "place_booking": {
-      title: "Book this stay?",
-      sentence: "We will book the room below for these dates. Nothing is charged now: you pay at the guesthouse.",
-      confirm: "Book the stay",
+      title: "Book this space?",
+      sentence: "We will book the space below for these dates. Nothing is charged now: you pay at the front desk.",
+      confirm: "Book the space",
       decline: "Don't book",
     },
     "cancel_booking": {
@@ -81,7 +81,7 @@ export class AssistantMount {
 
   /**
    * Replace the runtime's general first chat message with GREETING. "New chat" keeps the
-   * first message, so the greeting stays for the whole visit.
+   * first message, so the greeting remains for the whole visit.
    */
   static greet() {
     const first = document.querySelector("#ns-msgs .ns-msg.bot");
@@ -221,7 +221,7 @@ export class AssistantMount {
   }
 
   /**
-   * Give the details of a booking that is about to be placed: the stay, its total, what
+   * Give the details of a booking that is about to be placed: the booking, its total, what
    * cancelling it would cost once it is booked, and every detail the guest gave, as the
    * site would store them.
    *
@@ -234,11 +234,11 @@ export class AssistantMount {
       return {refusal: check.reason};
     }
     return {
-      "Room": check.stay.room,
+      "Space": check.stay.space,
       "Dates": check.stay.dates,
-      "Guests": String(check.stay.guests),
+      "People": String(check.stay.guests),
       "Extras": check.stay.extras.join(", ") || "None",
-      "Total": `${check.stay.total}, paid at the guesthouse`,
+      "Total": `${check.stay.total}, paid at the front desk`,
       "If you cancel today": `${check.cancellation.fee} (${check.cancellation.rule})`,
       "Name": check.guest.name,
       "Email": check.guest.email,
@@ -263,7 +263,7 @@ export class AssistantMount {
     return {
       "Booking": check.booking.code,
       "Guest": check.booking.guest,
-      "Room": check.booking.room,
+      "Space": check.booking.space,
       "Dates": check.booking.dates,
       "Cancellation fee": `${check.cancellation.fee} (${check.cancellation.rule})`,
     };

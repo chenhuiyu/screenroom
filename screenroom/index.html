@@ -10,11 +10,13 @@
     <link rel="stylesheet" href="assistant.css">
     <script type="module" src="script.js"></script>
     <script type="module" src="site.js"></script>
+    <script type="module" src="demo-mode.js"></script>
+    <script type="module" src="network-graph.js"></script>
   </head>
   <body>
     <header>
       <a class="brand" href="#">Screen<span>Room</span></a>
-      <nav aria-label="Main navigation"><a href="#roles">Roles</a><a href="#screen">Your screen</a><a href="#book">Book a slot</a><a href="#dashboard">Results</a><a href="#assistant">Ask the assistant</a></nav>
+      <nav aria-label="Main navigation"><a href="#demo">1-min demo</a><a href="#roles">Roles</a><a href="#screen">Your screen</a><a href="#book">Book a slot</a><a href="#dashboard">Results</a><a href="#network">Agent network</a><a href="#assistant">Ask the assistant</a></nav>
     </header>
     <main>
       <section class="intro" aria-labelledby="welcome">
@@ -22,6 +24,10 @@
         <h1 id="welcome">First-round screens,<br>run by an agent.</h1>
         <p class="lede">Five structured questions. A rubric-scored summary. No scheduling ping-pong, no recruiter hours burned on screens that go nowhere.</p>
         <p id="demo-note" class="demo-note">Demo site — Meridian Labs is fictional, every role and candidate here is mock data, and nothing is a real job application. Screens run entirely in your browser.</p>
+        <div class="hero-actions">
+          <a class="btn-primary hero-cta" href="#demo">▶ Run a 1-minute demo</a>
+          <a class="btn-ghost hero-cta" href="#network">See the agent network</a>
+        </div>
         <div class="hero-stats">
           <div><strong>5</strong><span>questions per screen</span></div>
           <div><strong>8 min</strong><span>time budget</span></div>
@@ -46,6 +52,13 @@
         <noscript>Please enable JavaScript to view the roles and run a screen.</noscript>
       </section>
 
+      <section id="demo" aria-labelledby="demo-heading">
+        <h2 id="demo-heading">Watch a screen in 60 seconds</h2>
+        <p class="muted">Pick a candidate and press play. The demo answers all five questions with that candidate's real answers, scores each one live, and ends with the rubric verdict — no typing, no key needed.</p>
+        <div id="demo-mode"></div>
+        <noscript>Please enable JavaScript to run the demo.</noscript>
+      </section>
+
       <section id="screen" aria-labelledby="screen-heading">
         <h2 id="screen-heading">Your screen</h2>
         <div id="screen-tracker"></div>
@@ -55,7 +68,7 @@
 
       <section id="book" aria-labelledby="book-heading">
         <h2 id="book-heading">Book a screen slot</h2>
-        <p id="process-note">Slots run on weekdays at 10:00, 14:00 and 16:00 Singapore time. Booking takes the slot; a booked slot cannot be changed on this site. If the candidate flies in for an onsite, ask the assistant about stays — it can ask our partner guesthouse what it offers.</p>
+        <p id="process-note">Slots run on weekdays at 10:00, 14:00 and 16:00 Singapore time. Booking takes the slot; a booked slot cannot be changed on this site. If the candidate flies in for an onsite, ask the assistant about somewhere to work — it can ask our partner workspace what it offers.</p>
         <form id="booking-form">
           <label for="booking-name">Candidate name</label>
           <input id="booking-name" name="candidateName" autocomplete="name" required maxlength="80" placeholder="e.g. Alex Chen">
@@ -76,9 +89,17 @@
         <button id="reset-demo" type="button" class="btn-ghost">Reset demo data</button>
       </section>
 
+      <section id="network" aria-labelledby="network-heading">
+        <h2 id="network-heading">The agent network, live</h2>
+        <p class="muted">Five agents run this site in your browser, and the network can call its peer site after you agree. Click a node to see what that agent does, then press play to watch an outside agent discover ScreenRoom and use it.</p>
+        <div id="network-graph"></div>
+        <div id="agent-trace"></div>
+        <noscript>Please enable JavaScript to see the network graph.</noscript>
+      </section>
+
       <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
         <h2 id="assistant-heading">Ask ScreenRoom</h2>
-        <p>Ask about the roles, start a screen, get a scored summary, or book a slot. The assistant runs in your browser and answers from this site's data. It can also ask Tidewhistle Guesthouse what rooms it offers for a candidate flying in.</p>
+        <p>Ask about the roles, start a screen, get a scored summary, or book a slot. The assistant runs in your browser and answers from this site's data. It can also ask Tidewhistle Workspace what desks and interview rooms it offers for a candidate flying in.</p>
         <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
         <p class="assistant-note">No key yet? Add one in AI model settings below — without a key the assistant can't answer, but the roles, booking form and results above still work. If Gemini answers with a 503 (model overloaded) or a 404 (model not found), change the model in AI model settings to gemini-3.5-flash-lite and try again.</p>
         <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
@@ -98,9 +119,9 @@
       <section id="visit" aria-labelledby="visit-heading">
         <h2 id="visit-heading">Visiting for an onsite?</h2>
         <p id="partner-note">Flying in for an onsite interview? We recommend our neighbors at
-          <a href="https://tidewhistle-guesthouse.pages.dev/">Tidewhistle Guesthouse</a> in Marrow Point for rooms.
-          Please book with them directly, as we can't book rooms for you.</p>
-        <p class="muted">If the assistant can't reach the guesthouse, use the link above to contact them directly.</p>
+          <a href="https://tidewhistle-guesthouse.pages.dev/">Tidewhistle Workspace</a> in Marrow Point for desks and interview rooms on the day.
+          Please book with them directly, as we can't book desks or rooms for you.</p>
+        <p class="muted">If the assistant can't reach the workspace, use the link above to contact them directly.</p>
         <p id="privacy-note">Privacy: screens and bookings stay in this browser (local storage). The assistant sends your messages and the page data it reads to the LLM provider you pick — never your key, which stays in your browser.</p>
       </section>
     </main>

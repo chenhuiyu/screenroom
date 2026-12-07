@@ -17,7 +17,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "I can tell you about Meridian Labs' two open roles and how the screen works, run a five-question first-round screen with you, score it against the rubric, and book a screen slot. I can also ask Tidewhistle Guesthouse what rooms it offers for a candidate flying in.";
+  static GREETING = "I can tell you about Meridian Labs' two open roles and how the screen works, run a five-question first-round screen with you, score it against the rubric, and book a screen slot. I can also ask Tidewhistle Workspace what desks and interview rooms it offers for a candidate flying in.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after

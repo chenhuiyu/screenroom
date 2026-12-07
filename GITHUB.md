@@ -23,12 +23,11 @@ placeholders. No `.env` files in either tree.
 Repo: **`chenhuiyu/screenroom`** (public, empty — no README / .gitignore /
 licence; they are pushed from here).
 
-**Blocked 2026-12-05:** the GitHub connector (`create_repository`) fails
-with `403 Resource not accessible by integration` — the Muse GitHub App
-cannot create repos under a personal account — and `gh` is not logged in on
-this machine. Create the repo **by hand on github.com** (or via a browser
-task in her GitHub session), then push with the connector's snapshot push
-(manifest already built at `/tmp/screenroom-push-paths.txt`, 161 files):
+**Done 2026-12-05 ~03:52 SGT:** Yvette created the repo by hand on github.com
+(public, empty); pushed 161 files to `main`, commit
+`61e0fae8d732a82e55ee80ac4dcce4bc9e6b8106` (remote verified: manifest +
+guesthouse index present; raw manifest public and valid JSON). The
+`create_repository` 403 blocker no longer applies. Sync record saved.
 
 ```shell
 cd ~/workspace/open-agentic-web-challenge
@@ -43,11 +42,12 @@ Staged: root docs (`README.md`, `LICENSE`, `.gitignore`, `SUBMISSION.md`,
 NOT staged: `site/` (prototype), `spec-repo/`, `tests/`, `serve.py`,
 `STATUS.md`, `research-2026-12-05.md`. The two binary font files
 (`tidewhistle/fonts/*.woff2`) are excluded — snapshot push accepts UTF-8
-only; add them later by another route (guesthouse falls back to system
+only; add them later by another route (workspace falls back to system
 fonts without them).
 
 Verified 2026-12-05 before the push attempt: screenroom tests **44/44**,
-`build_network.mjs --check` clean, tidewhistle tests **40/40**.
+`build_network.mjs --check` clean, tidewhistle tests **34/34** (the earlier
+"40/40" counted harness files; the suite itself is 34 tests).
 
 ## 3. Host both sites (Cloudflare Pages, free tier)
 
@@ -62,7 +62,7 @@ The `_headers` file in each folder sets `Access-Control-Allow-Origin: *` on
 the agent files. Both sites must be live on **https** and stay live until
 judging ends (Jan 18, 2027).
 
-## 4. Point ScreenRoom at the live guesthouse (do this AFTER step 3)
+## 4. Point ScreenRoom at the live workspace (do this AFTER step 3) — DONE 2026-12-07
 
 Local URLs do not work on the public site. Replace in
 `screenroom/screenroom.hocon` (the `tools` entry and `link_labels`) and in
@@ -82,8 +82,8 @@ node ../spec-repo/skills/agentify-website/scripts/check_partner.mjs https://<tid
 git add -A && git commit -m "Point ScreenRoom at the live guesthouse peer" && git push
 ```
 
-Also update the guesthouse link in `screenroom/index.html` (`#partner-note`,
-currently `http://127.0.0.1:8080/`) to the live guesthouse URL.
+Also update the workspace link in `screenroom/index.html` (`#partner-note`,
+currently `http://127.0.0.1:8080/`) to the live workspace URL.
 
 ## 5. Fill in the submission
 

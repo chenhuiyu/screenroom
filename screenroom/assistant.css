@@ -8,14 +8,14 @@
    --ns-accent also underlines the chat header. */
 #agent-app {
   --ns-font: system-ui, sans-serif;
-  --ns-bg: #ffffff;
-  --ns-fg: #1f2328;
-  --ns-primary: #4338ca;
-  --ns-accent: #4338ca;
-  --ns-border: #d0d7de;
-  --ns-panelbg: #ffffff;
-  --ns-msgbg: #f6f8fa;
-  --ns-muted: #59636e;
+  --ns-bg: #171728;
+  --ns-fg: #f4f3fb;
+  --ns-primary: #8b7cff;
+  --ns-accent: #8b7cff;
+  --ns-border: #2a2a48;
+  --ns-panelbg: #1d1d33;
+  --ns-msgbg: #23233a;
+  --ns-muted: #9a97b8;
 }
 
 .assistant-panels {
@@ -57,10 +57,10 @@
    their dark text. Keep the runtime's own backgrounds. */
 #agent-app .ns-devtoggle:not(.on):hover,
 #agent-app .ns-modal-close:hover { background: transparent; }
-#agent-app .ns-w-choice:disabled:hover { background: #fafbfc; }
+#agent-app .ns-w-choice:disabled:hover { background: #23233a; }
 /* The runtime's message rule hides the partner consent card's own background, and its
    Decline label then has too little contrast. */
-#agent-app .ns-consent { background: #fffbeb; }
+#agent-app .ns-consent { background: rgba(245, 184, 61, 0.14); }
 /* While a consent card waits, the status line above it already says "Contacting", though
    nothing has been sent. Hide it until the visitor answers. */
 #agent-app .ns-msgs:has(.ns-consent-actions) > .ns-turn-status { display: none; }
@@ -79,7 +79,7 @@ body > dialog h2 { margin: 0 0 12px; font: 700 1.25em system-ui, sans-serif; }
 body > dialog button { margin-right: 8px; }
 /* site.js's dialog: the details in two columns, and a plain decline button, so the two
    choices do not look the same. */
-.assistant-review { max-width: 640px; width: 85%; max-height: 85vh; overflow: auto; border: 1px solid #888; border-radius: 12px; padding: 24px; font: 16px system-ui, sans-serif; }
+.assistant-review { max-width: 640px; width: 85%; max-height: 85vh; overflow: auto; border: 1px solid #3d3d63; border-radius: 12px; padding: 24px; font: 16px system-ui, sans-serif; background: #171728; color: #f4f3fb; }
 .assistant-review dl { display: grid; grid-template-columns: fit-content(40%) 1fr; gap: 4px 16px; margin: 12px 0; }
 .assistant-review dt { font-weight: 600; }
 .assistant-review dd { margin: 0; overflow-wrap: anywhere; }

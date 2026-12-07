@@ -3,7 +3,7 @@ import { BookingFacts } from "./booking-facts.js";
 import { trustedHtml } from "../runtime/trusted-types.js";
 
 /**
- * Reads the house policies from policies.html, so the assistant answers from
+ * Reads the workspace policies from policies.html, so the assistant answers from
  * the page guests read and no policy text is copied anywhere else.
  *
  * It needs a browser: it fetches the page and parses it with DOMParser.

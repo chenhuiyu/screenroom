@@ -1,0 +1,363 @@
+// Demo mode for ScreenRoom — one-click, offline, no API key.
+//
+// Renders into #demo-mode when that element exists on the page (it is added
+// separately; when it is absent this module only exports its pure helpers and
+// does nothing). A visitor picks one of the three fictional calibration
+// personas from evals/personas.json and watches that persona's screen run
+// through the real App: startScreen, five submitAnswer calls, then scoring.
+// No key, no network, no localStorage access here — App owns persistence.
+//
+// Scoring note (read before changing this): the final summary is scored from
+// the persona's HUMAN draft scores (score_draft in evals/personas.json),
+// through buildSummaryFromAnswers + App.saveScreenSummary — the same path
+// evals/run-evals.mjs validates. That is deliberate, not an oversight: the
+// page's heuristic demo scorer (scoreScreenWithDemoScorer) does NOT reproduce
+// these personas' calibrated verdicts. Verified against the real scorer:
+// Maya Rao scores 3.7 / "Yes" and Jordan Lee 2.8 / "No" heuristically,
+// against expected "Strong yes" and "Yes". The heuristic is still used live:
+// every onStep draftScore is heuristicDraftScore(answer, questionId), so the
+// per-question drafts the visitor sees during the run are the heuristic
+// ones, and the UI says so next to the final verdict. If the demo is ever
+// re-pointed at scoreScreenWithDemoScorer, the expected verdicts in the
+// tests must change to Maya "Yes" and Jordan "No".
+import { RUBRIC, allQuestions } from "./data.js";
+import { buildSummaryFromAnswers, heuristicDraftScore } from "./scoring.js";
+import { App } from "./script.js";
+
+/** The role every demo screen runs for. */
+export const DEMO_ROLE_ID = "applied-ai-engineer";
+
+/** The three calibration persona ids, in evals/personas.json order. */
+export const PERSONA_IDS = ["persona-strong", "persona-average", "persona-weak"];
+
+/** How long the typing effect takes to reveal one answer (ms). */
+export const TYPE_MS = 1200;
+
+/**
+ * Load the calibration personas.
+ *
+ * :param load: Optional loader for tests: a function returning the parsed
+ *   personas.json (either the whole file object or just its personas array).
+ *   When omitted, the browser fetches ./evals/personas.json and Node reads
+ *   it from the filesystem next to this module.
+ * :return: The personas array.
+ */
+export async function loadPersonas(load) {
+  let data;
+  if (typeof load === "function") {
+    data = await load();
+  } else if (typeof window !== "undefined" && typeof fetch === "function") {
+    const res = await fetch("./evals/personas.json");
+    if (!res.ok) throw new Error(`Could not load the demo personas (HTTP ${res.status}).`);
+    data = await res.json();
+  } else {
+    const { readFileSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    data = JSON.parse(readFileSync(fileURLToPath(new URL("./evals/personas.json", import.meta.url)), "utf8"));
+  }
+  const personas = Array.isArray(data) ? data : data.personas;
+  if (!Array.isArray(personas) || personas.length === 0) {
+    throw new Error("evals/personas.json has no personas array.");
+  }
+  return personas;
+}
+
+/**
+ * The ordered plan for one persona: five {questionId, answer, scoreDraft}
+ * pairs, in allQuestions() order, matched by question id (not by position in
+ * the persona file). Answers are the persona's transcripts verbatim.
+ */
+export function demoPlan(persona) {
+  const byId = new Map((persona.answers || []).map((a) => [a.question_id, a]));
+  return allQuestions().map((q) => {
+    const found = byId.get(q.id);
+    if (!found) throw new Error(`Persona ${persona.id} has no answer for ${q.id}.`);
+    return { questionId: q.id, answer: found.transcript, scoreDraft: found.score_draft };
+  });
+}
+
+/**
+ * Score a finished demo screen from the persona's human draft scores.
+ * Same aggregation as evals/run-evals.mjs: buildSummaryFromAnswers feeds the
+ * drafts, dimension means are rounded to whole numbers, and the summary is
+ * saved through App.saveScreenSummary (the path the LLM scorer uses), so the
+ * stored summary is exactly what the page dashboard shows for any screen.
+ */
+function scoreWithPersonaDrafts(app, screen, plan) {
+  const drafts = screen.answers.map((a) => {
+    const step = plan.find((p) => p.questionId === a.questionId);
+    return { ...a, score_draft: step.scoreDraft };
+  });
+  const built = buildSummaryFromAnswers(drafts, {
+    candidateName: screen.candidateName,
+    roleId: screen.roleId,
+    roleTitle: screen.roleTitle,
+    screenId: screen.id,
+  });
+  const scores = {};
+  const justifications = {};
+  for (const dim of RUBRIC.dimensions) {
+    scores[dim.id] = Math.round(built.dimensionScores[dim.id].score);
+    justifications[dim.id] =
+      `Demo calibration: this persona's human draft scores in ${dim.name} averaged ` +
+      `${built.dimensionScores[dim.id].score}/5 (score_draft in evals/personas.json).`;
+  }
+  return app.saveScreenSummary({
+    screenId: screen.id,
+    scores,
+    justifications,
+    scoredBy: "demo-calibration",
+    scoredByNote:
+      "Demo score from this persona's human calibration drafts (score_draft in evals/personas.json) — not an LLM judgement and not a hiring decision.",
+  });
+}
+
+/**
+ * Run one persona's screen through a real App instance.
+ *
+ * :param app: An App instance (App.page in the browser).
+ * :param persona: One persona object from loadPersonas().
+ * :param hooks: Optional callbacks:
+ *   - onStep({step, question, answer, draftScore, done}): awaited after
+ *     each answer is submitted. step is 1..5; question is the allQuestions()
+ *     entry; draftScore is the heuristic draft score for that answer;
+ *     done is true only after the fifth answer.
+ *   - onDone(summary): called once with the saved summary.
+ *   - isStopped(): polled before each answer; when it returns true the run
+ *     stops without scoring and returns {ok: false, reason, stopped: true}.
+ * :return: The saved summary on success; {ok: false, reason} (and
+ *   stopped: true when stopped) when the run is refused or fails. Refuses
+ *   without touching state when a screen is already in progress.
+ */
+export async function runDemoScreen(app, persona, hooks = {}) {
+  const plan = demoPlan(persona);
+  if (app.currentScreen() !== null) {
+    return { ok: false, reason: "A screen is already in progress. Finish or discard it before starting a demo." };
+  }
+  const questions = allQuestions();
+  const started = app.startScreen({ candidateName: persona.name, roleId: DEMO_ROLE_ID });
+  if (!started.ok) return { ok: false, reason: started.reason };
+  const screenId = started.screen.id;
+  for (let i = 0; i < plan.length; i++) {
+    if (typeof hooks.isStopped === "function" && hooks.isStopped()) {
+      return { ok: false, reason: "Demo stopped.", stopped: true };
+    }
+    const submitted = app.submitAnswer({ answer: plan[i].answer, expectedVersion: app.version });
+    if (!submitted.ok) return { ok: false, reason: submitted.reason };
+    const step = {
+      step: i + 1,
+      question: questions[i],
+      answer: plan[i].answer,
+      draftScore: heuristicDraftScore(plan[i].answer, plan[i].questionId),
+      done: i === plan.length - 1,
+    };
+    if (typeof hooks.onStep === "function") await hooks.onStep(step);
+  }
+  if (typeof hooks.isStopped === "function" && hooks.isStopped()) {
+    return { ok: false, reason: "Demo stopped.", stopped: true };
+  }
+  const screen = app.currentScreen();
+  if (screen === null || screen.id !== screenId) {
+    return { ok: false, reason: "The demo screen is no longer in progress." };
+  }
+  const saved = scoreWithPersonaDrafts(app, screen, plan);
+  if (!saved.ok) return { ok: false, reason: saved.reason };
+  if (typeof hooks.onDone === "function") await hooks.onDone(saved.summary);
+  return saved.summary;
+}
+
+// ---- browser UI ------------------------------------------------------------
+// Self-boots only when #demo-mode exists. Everything is rendered with DOM
+// APIs and textContent; persona text never goes through innerHTML.
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function makeButton(label, className) {
+  const button = el("button", label, className);
+  button.type = "button";
+  button.style.minHeight = "44px";
+  return button;
+}
+
+/** Reveal text into a node over ~TYPE_MS, in chunks; resolves early when stopped. */
+function typeInto(node, text, isStopped, ms = TYPE_MS) {
+  return new Promise((resolve) => {
+    if (ms <= 0) {
+      node.textContent = text;
+      resolve();
+      return;
+    }
+    const chunk = Math.max(1, Math.ceil(text.length / 20));
+    let shown = 0;
+    const tick = () => {
+      if (isStopped()) {
+        node.textContent = text;
+        resolve();
+        return;
+      }
+      shown = Math.min(text.length, shown + chunk);
+      node.textContent = text.slice(0, shown);
+      if (shown >= text.length) resolve();
+      else setTimeout(tick, ms / 20);
+    };
+    setTimeout(tick, ms / 20);
+  });
+}
+
+export function bootDemoMode(mount, app) {
+  let personas = [];
+  let running = false;
+  let stopped = false;
+  const runButtons = [];
+
+  const heading = el("h2", "Try a one-click demo");
+  const intro = el(
+    "p",
+    "Pick a fictional candidate and watch a full five-question screen run, " +
+      "with a draft score after each answer. No key needed; nothing here is a real hiring decision.",
+    "muted",
+  );
+  const cards = el("div", undefined, "role-actions");
+  const progress = el("p", "", "muted");
+  const bar = el("div", undefined, "progress-bar");
+  const fill = el("div", undefined, "progress-fill");
+  bar.append(fill);
+  const transcript = el("div", undefined, "demo-transcript");
+  transcript.setAttribute("aria-live", "polite");
+  const stopButton = makeButton("Stop demo", "btn-ghost");
+  stopButton.hidden = true;
+  const result = el("div", undefined, "demo-result");
+  const status = el("p", "", "muted");
+
+  mount.append(heading, intro, cards, progress, bar, transcript, stopButton, result, status);
+
+  function setRunning(next) {
+    running = next;
+    for (const button of runButtons) button.disabled = next;
+    stopButton.hidden = !next;
+    if (!next) progress.textContent = "";
+  }
+
+  function resetView() {
+    transcript.replaceChildren();
+    result.replaceChildren();
+    status.textContent = "";
+    fill.style.width = "0%";
+    progress.textContent = "";
+  }
+
+  stopButton.addEventListener("click", () => {
+    stopped = true;
+    app.abandonScreen();
+    setRunning(false);
+    status.textContent = "Demo stopped. The in-progress screen was discarded.";
+  });
+
+  async function runPersona(persona, button) {
+    if (running) return;
+    stopped = false;
+    resetView();
+    setRunning(true);
+    const summary = await runDemoScreen(app, persona, {
+      isStopped: () => stopped,
+      onStep: async ({ step, question, answer, draftScore, done }) => {
+        progress.textContent = `Question ${step} of 5`;
+        fill.style.width = `${(step / 5) * 100}%`;
+        const block = el("div", undefined, "demo-answer");
+        block.append(el("p", `Q${step}: ${question.text}`));
+        const answerNode = el("p", "");
+        block.append(answerNode);
+        transcript.append(block);
+        await typeInto(answerNode, answer, () => stopped);
+        if (stopped) return;
+        block.append(el("p", `Draft score: ${draftScore} / 5 (heuristic)`, "muted"));
+        if (done) progress.textContent = "Scoring…";
+      },
+      onDone: async (doneSummary) => {
+        renderResult(doneSummary, persona);
+      },
+    });
+    setRunning(false);
+    if (summary && summary.ok === false) {
+      if (!summary.stopped) status.textContent = summary.reason || "The demo could not run.";
+      return;
+    }
+    if (summary && !summary.stopped) {
+      // onDone already rendered the result; keep it visible.
+    }
+  }
+
+  function renderResult(summary, persona) {
+    result.replaceChildren();
+    const badge = el("span", summary.recommendation);
+    const head = el("div", undefined, "summary-head");
+    head.append(el("h3", `${summary.candidateName} · ${summary.roleTitle}`), badge);
+    result.append(head);
+    result.append(el("p", `Overall ${summary.overallScore} / 5 · ${summary.screenId} · scored ${summary.scoredAt}`, "muted"));
+    result.append(el("p", `Expected verdict for this persona: ${persona.expected_recommendation}.`, "muted"));
+    const table = el("table", undefined, "scores-table");
+    const thead = el("thead");
+    const headerRow = el("tr");
+    headerRow.append(el("th", "Dimension"), el("th", "Score"));
+    thead.append(headerRow);
+    const tbody = el("tbody");
+    for (const dim of Object.values(summary.dimensionScores)) {
+      const row = el("tr");
+      row.append(el("td", dim.name), el("td", `${dim.score} / 5`));
+      tbody.append(row);
+    }
+    table.append(thead, tbody);
+    result.append(table);
+    result.append(el("p", `Strengths: ${summary.strengths.join("; ")}`));
+    result.append(el("p", `Risks: ${summary.risks.join("; ")}`));
+    result.append(
+      el(
+        "p",
+        "Demo score, not an LLM judgement and not a hiring decision. The per-answer drafts above " +
+          "are the page's quick heuristic; the final verdict uses this persona's human calibration " +
+          "scores (score_draft in evals/personas.json), because the heuristic alone does not " +
+          "reproduce the calibrated verdicts.",
+        "muted",
+      ),
+    );
+    const clear = makeButton("Clear demo", "btn-ghost");
+    clear.addEventListener("click", resetView);
+    result.append(clear);
+  }
+
+  loadPersonas()
+    .then((loaded) => {
+      personas = loaded;
+      for (const persona of personas) {
+        const card = el("article", undefined, "role-card");
+        card.append(el("h3", persona.name));
+        card.append(el("p", persona.label, "muted"));
+        card.append(el("p", `Expected verdict: ${persona.expected_recommendation}`));
+        const button = makeButton("Run this demo", "btn-primary");
+        button.addEventListener("click", () => runPersona(persona, button));
+        runButtons.push(button);
+        card.append(button);
+        cards.append(card);
+      }
+    })
+    .catch((error) => {
+      status.textContent = `Demo personas could not be loaded: ${error.message}`;
+    });
+}
+
+// Boot only on a page that has the demo mount. The stub document used by the
+// Node tests throws for an unknown id, so the probe is guarded.
+if (typeof document !== "undefined") {
+  let mount = null;
+  try {
+    mount = document.querySelector("#demo-mode");
+  } catch {
+    mount = null;
+  }
+  if (mount && App.page) bootDemoMode(mount, App.page);
+}

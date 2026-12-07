@@ -6,8 +6,10 @@ https://tidewhistle-guesthouse.pages.dev/ (both verified rendering by the
 browser 2026-12-07 20:57–20:58 SGT). **Peer-URL swap done** (this file §2):
 all 6 localhost spots now point at the live https URLs; networks rebuilt,
 `--check` clean, screenroom tests **44/44**, tidewhistle **40/40**,
-`check_partner.mjs` clean both ways against the live URLs. Re-push of the
-8 changed files in progress (new commit hash to be filled below).
+`check_partner.mjs` clean both ways against the live URLs. Re-push of the 8 changed files done 2026-12-07 ~21:04 SGT, commit
+`ae6725f6b48b87be48d4b17a099a4e3c5b17265e` (remote verified: raw
+`screenroom/links.json` shows the live guesthouse URL, raw
+`tidewhistle/bridge/bridge-actions.js` CALLERS is the live ScreenRoom URL).
 Previous push: https://github.com/chenhuiyu/screenroom, `main`, commit
 `61e0fae8d732a82e55ee80ac4dcce4bc9e6b8106` (161 files; remote verified:
 `screenroom/agent-manifest.json` + `tidewhistle/index.html` present, raw

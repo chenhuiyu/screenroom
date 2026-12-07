@@ -12,7 +12,7 @@ import { ReservationBook } from "./reservation-book.js";
  * The operations (searchRooms, quoteStay, fillDraft, placeStay, lookUpBooking
  * and cancelStay) are also what the assistant calls. They return plain JSON:
  * a refusal is {ok: false, reason, field, errors} and changes nothing. Focus
- * moves and form resets stay in the form and button handlers.
+ * moves and form resets remain in the form and button handlers.
  *
  * Placing or cancelling a booking also runs the last search again and
  * re-prices the booking draft, so both match the current bookings.
@@ -56,7 +56,7 @@ export class BookingPage {
     for (const input of this.doc.querySelectorAll('input[type="date"]')) input.min = Calendar.today();
     for (const room of GuesthouseData.ROOMS) {
       this.renderRoom(room);
-      this.byId("book-roomId").append(new Option(`${room.name} (sleeps ${room.maxGuests})`, room.id));
+      this.byId("book-roomId").append(new Option(`${room.name} (seats ${room.maxSeats})`, room.id));
     }
     for (const extra of GuesthouseData.EXTRAS) {
       const box = this.element("input");
@@ -75,9 +75,9 @@ export class BookingPage {
   }
 
   /**
-   * Add a card for a room with its beds, rates, amenities, access and pets.
+   * Add a card for a space with its seating, rates, amenities, access and pets.
    *
-   * :param room: the room
+   * :param room: the space
    */
   renderRoom(room) {
     const amenities = this.element("ul", "", "amenities");
@@ -85,7 +85,7 @@ export class BookingPage {
     const card = this.element("article", "", "room");
     card.append(
       this.element("h3", room.name),
-      this.element("p", `${room.beds}. Sleeps ${room.maxGuests}.`, "facts"),
+      this.element("p", `${room.seating}. Seats ${room.maxSeats}.`, "facts"),
       this.element("p", BookingFacts.rates(room)),
       amenities,
       this.element("p", room.accessibility, "note"),
@@ -176,9 +176,9 @@ export class BookingPage {
   }
 
   /**
-   * Describe the stay in the booking form and its price, or what it still needs.
+   * Describe the booking in the booking form and its price, or what it still needs.
    *
-   * :return: the draft's room, dates, guests, extras and total
+   * :return: the draft's space, dates, guests, extras and total
    */
   draftState() {
     const draft = this.readDraft();
@@ -187,8 +187,8 @@ export class BookingPage {
       roomId: draft.roomId,
       checkIn: draft.checkIn,
       checkOut: draft.checkOut,
-      // The dates with weekdays, once the page can price the stay, as in the other results.
-      dates: result.errors ? null : BookingFacts.dates(draft, result.quote.nights),
+      // The dates with weekdays, once the page can price the booking, as in the other results.
+      dates: result.errors ? null : BookingFacts.dates(draft, result.quote.days),
       guests: draft.guests,
       extras: draft.extras,
       total: result.errors ? null : PriceCalculator.money(result.quote.total),
@@ -263,14 +263,14 @@ export class BookingPage {
     };
     const result = this.listRooms(stay);
     if (this.showErrors("search", result.errors)) return;
-    this.announce(`${PriceCalculator.count(result.rooms.length, "room")} free for those dates.`);
+    this.announce(`${PriceCalculator.count(result.rooms.length, "space")} free for those dates.`);
   }
 
   /**
-   * List the rooms that are free for a stay, each with its price and a button
-   * to book it. A valid stay becomes the last search.
+   * List the spaces that are free for a booking, each with its price and a button
+   * to book it. A valid booking becomes the last search.
    *
-   * :param stay: check-in, check-out and guests
+   * :param stay: start date, end date and guests
    * :return: the reservation book's search result
    */
   listRooms(stay) {
@@ -286,17 +286,17 @@ export class BookingPage {
       list.append(item);
     }
     if (result.rooms.length === 0) {
-      list.append(this.element("li", "No rooms are free for those dates. Try other dates, or call us on 555-0147."));
+      list.append(this.element("li", "No spaces are free for those dates. Try other dates, or call us on 555-0147."));
     }
     return result;
   }
 
   /**
-   * Check which rooms are free for a stay and what each costs, without
+   * Check which spaces are free for a booking and what each costs, without
    * changing the page's search results.
    *
-   * :param stay: check-in, check-out and guests
-   * :return: the free rooms with their prices, or a refusal
+   * :param stay: start date, end date and guests
+   * :return: the free spaces with their prices, or a refusal
    */
   searchRooms(stay) {
     const result = this.book.search(stay.checkIn, stay.checkOut, stay.guests);
@@ -307,8 +307,8 @@ export class BookingPage {
     for (const match of result.rooms) {
       rooms.push({
         roomId: match.room.id,
-        room: match.room.name,
-        sleeps: match.room.maxGuests,
+        space: match.room.name,
+        seats: match.room.maxSeats,
         price: BookingFacts.searchPrice(match.quote),
       });
     }
@@ -323,11 +323,11 @@ export class BookingPage {
   }
 
   /**
-   * Price a stay in one room with extras, line by line, without changing the
+   * Price a booking in one space with extras, line by line, without changing the
    * page's booking form.
    *
-   * :param stay: room id, check-in, check-out, guests and extra ids
-   * :return: the priced stay, or a refusal
+   * :param stay: space id, start date, end date, guests and extra ids
+   * :return: the priced booking, or a refusal
    */
   quoteStay(stay) {
     const draft = BookingPage.stayOf(stay);
@@ -348,10 +348,10 @@ export class BookingPage {
   }
 
   /**
-   * Put a room in the booking draft, with the dates and guests of the last
+   * Put a space in the booking draft, with the dates and guests of the last
    * search if there was one.
    *
-   * :param roomId: the room to book
+   * :param roomId: the space to book
    */
   chooseRoom(roomId) {
     const room = GuesthouseData.findById(GuesthouseData.ROOMS, roomId);
@@ -368,12 +368,12 @@ export class BookingPage {
   }
 
   /**
-   * Put a whole stay in the booking form and show its price, as if the guest
-   * had filled in the stay fields, leaving the guest's own details alone. A
-   * stay that breaks a rule is refused, and the form keeps what it had.
+   * Put a whole booking in the booking form and show its price, as if the visitor
+   * had filled in the booking fields, leaving the visitor's own details alone. A
+   * booking that breaks a rule is refused, and the form keeps what it had.
    *
-   * :param stay: room id, check-in, check-out, guests and extra ids
-   * :return: the booking form's new stay and price, or a refusal
+   * :param stay: space id, start date, end date, guests and extra ids
+   * :return: the booking form's new booking and price, or a refusal
    */
   fillDraft(stay) {
     const draft = BookingPage.stayOf(stay);
@@ -398,7 +398,7 @@ export class BookingPage {
   /**
    * Read the booking draft from the booking form.
    *
-   * :return: room id, check-in, check-out, guests and extra ids
+   * :return: space id, start date, end date, guests and extra ids
    */
   readDraft() {
     const extras = [];
@@ -425,14 +425,14 @@ export class BookingPage {
     }
     const rows = [];
     for (const line of result.quote.lines) rows.push([line.label, line.detail, PriceCalculator.money(line.amount)]);
-    rows.push(["Total", "Pay at the guesthouse", PriceCalculator.money(result.quote.total)]);
+    rows.push(["Total", "Pay at the front desk", PriceCalculator.money(result.quote.total)]);
     const table = this.element("table");
     for (const cells of rows) {
       const row = table.insertRow();
       for (const text of cells) row.insertCell().textContent = text;
     }
     box.replaceChildren(this.element("h3", "Your price"), table);
-    this.announce(`Your stay costs ${PriceCalculator.money(result.quote.total)}.`);
+    this.announce(`Your booking costs ${PriceCalculator.money(result.quote.total)}.`);
   }
 
   /**
@@ -463,11 +463,11 @@ export class BookingPage {
   }
 
   /**
-   * Check a booking without placing it: every rule, a free room and the
+   * Check a booking without placing it: every rule, a free space and the
    * guest's details. Changes nothing.
    *
-   * :param request: room id, check-in, check-out, guests, extra ids and the guest's details
-   * :return: the priced stay, the guest's details as they would be stored and
+   * :param request: space id, start date, end date, guests, extra ids and the guest's details
+   * :return: the priced booking, the guest's details as they would be stored and
    *   what cancelling would cost today once it is booked, or a refusal
    */
   checkBooking(request) {
@@ -489,7 +489,7 @@ export class BookingPage {
    * Place a booking, show its confirmation code and update the search
    * results and the booking price. Nothing is charged.
    *
-   * :param request: room id, check-in, check-out, guests, extra ids and the guest's details
+   * :param request: space id, start date, end date, guests, extra ids and the guest's details
    * :return: the new booking, or a refusal
    */
   placeStay(request) {
@@ -498,7 +498,7 @@ export class BookingPage {
       return BookingPage.refusal(result.errors);
     }
     this.showConfirmation(result.booking);
-    // The room is taken now, so the search results must stop offering it.
+    // The space is taken now, so the search results must stop offering it.
     this.refreshAvailability();
     this.announce(`Booking confirmed. Your confirmation code is ${result.booking.code}.`);
     return {
@@ -607,7 +607,7 @@ export class BookingPage {
     if (result.errors) {
       return BookingPage.refusal(result.errors);
     }
-    // The room is free again. Update the other panels first, so the
+    // The space is free again. Update the other panels first, so the
     // cancellation is the last thing announced.
     this.refreshAvailability();
     if (result.booking.code === this.confirmedCode) {
@@ -658,7 +658,7 @@ export class BookingPage {
   }
 
   /**
-   * Describe a booking: guest, room, dates, guests, extras and total.
+   * Describe a booking: guest, space, dates, people, extras and total.
    *
    * :param booking: the booking
    * :return: a description list
@@ -689,12 +689,12 @@ export class BookingPage {
   }
 
   /**
-   * Take the stay out of a booking request, with no extras when it has none.
-   * The extras go in the booking form's order, so a stay is stored the same
+   * Take the booking out of a booking request, with no extras when it has none.
+   * The extras go in the booking form's order, so a booking is stored the same
    * way whatever order they came in.
    *
    * :param request: the request, with roomId, checkIn, checkOut, guests and extras
-   * :return: the stay
+   * :return: the booking
    */
   static stayOf(request) {
     return {
@@ -708,7 +708,7 @@ export class BookingPage {
 
   /**
    * Put extra ids in the order the booking form lists the extras, as its
-   * ticked boxes give them. Ids we don't offer, and repeats, stay in, so the
+   * ticked boxes give them. Ids we don't offer, and repeats, remain in, so the
    * rules still refuse them.
    *
    * :param extras: the extra ids, or a value that isn't a list

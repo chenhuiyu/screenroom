@@ -46,7 +46,7 @@
         "question": "Give them a live incident (e.g. p95 doubled after a deploy) and watch how they narrow it down."
       }
     ],
-    "screenId": "SCR-MX9BG8G4",
+    "screenId": "SCR-MXDAK2UZ-1",
     "steps": [
       "start ok (question 1)",
       "5 answers recorded, done + readyToScore",
@@ -125,7 +125,7 @@
         "question": "Give them a live incident (e.g. p95 doubled after a deploy) and watch how they narrow it down."
       }
     ],
-    "screenId": "SCR-MX9BG8GQ",
+    "screenId": "SCR-MXDAK2VU-2",
     "steps": [
       "start ok (question 1)",
       "5 answers recorded, done + readyToScore",
@@ -207,7 +207,7 @@
         "question": "Ask what part of this role they would find boring, and how they would handle that quarter."
       }
     ],
-    "screenId": "SCR-MX9BG8GR",
+    "screenId": "SCR-MXDAK2VY-3",
     "steps": [
       "start ok (question 1)",
       "5 answers recorded, done + readyToScore",

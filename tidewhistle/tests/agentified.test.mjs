@@ -1,6 +1,6 @@
 // Checks that the agentified site's network, manifest and actions work together.
 // Run from the repository root (Node 22 does not accept a bare folder):
-//   node --test "examples/guesthouse_agentified/tests/*.test.mjs"
+//   node --test "tidewhistle/tests/*.test.mjs"
 // These tests use the real runtime and the real page code, with a scripted model.
 // They do not call an LLM provider.
 import assert from "node:assert/strict";
@@ -84,7 +84,7 @@ const { AssistantMount } = await import("../site.js");
 // Each test uses its own rooms and dates, and compares with the state it read at the start.
 
 /**
- * Integration checks for the agentified Tidewhistle Guesthouse site.
+ * Integration checks for the agentified Tidewhistle Workspace site.
  *
  * Each test builds the runtime objects the browser would build and drives them with a
  * ScriptedModel or direct tool calls. The amounts in comments are worked out by hand
@@ -382,7 +382,7 @@ class AgentifiedSiteTest {
   }
 
   /**
-   * Check that the site's own quote accepts the booking's stay. place_booking takes all
+   * Check that the site's own quote accepts the booking. place_booking takes all
    * of its input as arguments, so there is no page state to arrange.
    *
    * :param registry: The action registry.
@@ -398,7 +398,7 @@ class AgentifiedSiteTest {
   }
 
   /**
-   * Return valid arguments for the irreversible action. The stay is free and follows
+   * Return valid arguments for the irreversible action. The booking is free and follows
    * every rule on the pinned date.
    *
    * :param state: The page state from the read action, which this booking does not need.
@@ -413,12 +413,12 @@ class AgentifiedSiteTest {
       firstName: "Test",
       lastName: "Visitor",
       email: "test.visitor@example.com",
-      arrival: "3 pm to 5 pm",
+      arrival: "8 am to 10 am",
     };
   }
 
   /**
-   * Take the stay part out of booking arguments, for quote_stay.
+   * Take the booking part out of booking arguments, for quote_stay.
    *
    * :param args: Booking arguments.
    * :return: The room, dates, guests and extras.
@@ -549,9 +549,9 @@ class AgentifiedSiteTest {
   }
 
   /**
-   * Type a stay into the booking form and let the page price it, as its change event does.
+   * Type a booking into the booking form and let the page price it, as its change event does.
    *
-   * :param values: The stay, and any guest details to type.
+   * :param values: The booking, and any guest details to type.
    */
   static draftOnPage(values) {
     AgentifiedSiteTest.setForm(values);
@@ -570,7 +570,7 @@ class AgentifiedSiteTest {
   /**
    * Book through the page's own booking form.
    *
-   * :param request: The stay and the guest's details, typed into the form.
+   * :param request: The booking and the guest's details, typed into the form.
    * :return: The new booking's confirmation code.
    */
   static submitBookingForm(request) {
@@ -582,8 +582,8 @@ class AgentifiedSiteTest {
   /**
    * Search availability with the page's own search form.
    *
-   * :param checkIn: The check-in date.
-   * :param checkOut: The check-out date.
+   * :param checkIn: The start date.
+   * :param checkOut: The end date.
    * :param guests: The number of guests.
    */
   static searchOnPage(checkIn, checkOut, guests) {
@@ -733,7 +733,7 @@ class AgentifiedSiteTest {
 
   /**
    * The network passes runtime validation, has one front agent and no demo mode, and
-   * keeps its grounding and partner rules. The manifest's peer policy stays closed.
+   * keeps its grounding and partner rules. The manifest's peer policy remains closed.
    */
   static async testNetworkIsValid() {
     const loaded = await AgentifiedSiteTest.load();
@@ -753,7 +753,7 @@ class AgentifiedSiteTest {
     // which told it that it had no tools, are gone.
     assert.ok(!instructions.includes("When you have no website_* tools"), "Delete {peer_rules}: the template no longer has it.");
     assert.equal(loaded.manifest.peer_policy.mode, "closed", "Keep peer_policy closed: the runtime then calls only the origins in allowed_peers.");
-    // The partner rules stay exactly when the front agent calls a partner site.
+    // The partner rules apply exactly when the front agent calls a partner site.
     let callsPartner = false;
     for (const ref of front.tools || []) {
       if (loaded.network.classifyTool(ref).kind === "remote") {
@@ -821,7 +821,7 @@ class AgentifiedSiteTest {
       },
     ]);
     const ctx = AgentifiedSiteTest.context(loaded, registry, model, AgentifiedSiteTest.approve);
-    const result = await runAgent(ctx, ctx.frontMan, "What rooms do you have?", null, []);
+    const result = await runAgent(ctx, ctx.frontMan, "What spaces do you have?", null, []);
     assert.ok(model.toolNames(0).includes(`website_${READ_ACTION}`));
     assert.equal(model.toolResults(1)[0].status, "succeeded");
     assert.equal(model.toolResults(1)[0].result.rooms.length, 4);
@@ -958,7 +958,7 @@ class AgentifiedSiteTest {
   static async testDialogShowsTheRealCall() {
     const registry = AgentifiedSiteTest.registry();
     await AgentifiedSiteTest.arrangeIrreversibleState(registry);
-    // The page's form holds a different stay and name, so a dialog that read the form would show.
+    // The page's form holds a different booking and name, so a dialog that read the form would show.
     AgentifiedSiteTest.draftOnPage({
       roomId: "lantern",
       checkIn: "2026-12-15",
@@ -981,7 +981,7 @@ class AgentifiedSiteTest {
       lastName: " Silva ",
       email: " ana.silva@example.com ",
       phone: " 555 010 2020 ",
-      arrival: "5 pm to 7 pm",
+      arrival: "10 am to 12 pm",
       requests: " A ground-floor room, please. ",
     };
     const content = AssistantMount.dialogContent({
@@ -996,22 +996,22 @@ class AgentifiedSiteTest {
     assert.ok(content.exact.includes(IRREVERSIBLE_ACTION));
     assert.ok(content.exact.includes('"roomId": "garden"'));
     assert.deepEqual(content.details, {
-      "Room": "Garden Room",
-      "Dates": "Wed, Dec 2, 2026 to Fri, Dec 4, 2026 (2 nights)",
-      "Guests": "1",
-      "Extras": "Harbor breakfast, Parking space",
-      // 2 weeknights × $135 + breakfast 1 × 2 × $14 + parking 2 × $10 + cleaning $30
-      // + tax 1 × 2 × $2.50.
-      "Total": "$353.00, paid at the guesthouse",
-      // Check-in is 21 days away.
-      "If you cancel today": "no charge (7 or more days before check-in: free)",
+      "Space": "Garden Interview Room",
+      "Dates": "Wed, Dec 2, 2026 to Fri, Dec 4, 2026 (2 days)",
+      "People": "1",
+      "Extras": "Coffee and pastries, Parking space",
+      // 2 weekdays × $135 + coffee and pastries 1 × 2 × $14 + parking 2 × $10 + cleaning $30
+      // + levy 1 × 2 × $2.50.
+      "Total": "$353.00, paid at the front desk",
+      // The first day is 21 days away.
+      "If you cancel today": "no charge (7 or more days before your booking starts: free)",
       "Name": "Ana Silva",
       "Email": "ana.silva@example.com",
       "Phone": "555 010 2020",
-      "Arrival": "5 pm to 7 pm",
+      "Arrival": "10 am to 12 pm",
       "Special requests": "A ground-floor room, please.",
     });
-    // For a stay that starts tomorrow, cancelling costs the full room charge at once.
+    // For a booking that starts tomorrow, cancelling costs the full space charge at once.
     const tomorrow = AssistantMount.dialogContent({
       action: IRREVERSIBLE_ACTION,
       origin: BASE,
@@ -1022,8 +1022,8 @@ class AgentifiedSiteTest {
         checkOut: "2026-11-13",
       }),
     });
-    // One Thursday night × $125.
-    assert.equal(tomorrow.details["If you cancel today"], "$125.00 (the day before or the day of check-in: the full room charge)");
+    // One Thursday × $125.
+    assert.equal(tomorrow.details["If you cancel today"], "$125.00 (the day before or the day your booking starts: the full space charge)");
     assert.deepEqual(AgentifiedSiteTest.view(), before);
     AgentifiedSiteTest.resetForm();
   }
@@ -1051,10 +1051,10 @@ class AgentifiedSiteTest {
     assert.deepEqual(content.details, {
       "Booking": "TW-R2TB",
       "Guest": "Leo Fenn",
-      "Room": "Harbor View Room",
-      "Dates": "Tue, Nov 17, 2026 to Sat, Nov 21, 2026 (4 nights)",
-      // Room charge 3 weeknights × $145 + 1 weekend night × $175 = $610. Six days ahead: half.
-      "Cancellation fee": "$305.00 (2 to 6 days before check-in: 50% of the room charge)",
+      "Space": "Harbor View Desks",
+      "Dates": "Tue, Nov 17, 2026 to Sat, Nov 21, 2026 (4 days)",
+      // Space charge 3 weekdays × $145 + 1 weekend day × $175 = $610. Six days ahead: half.
+      "Cancellation fee": "$305.00 (2 to 6 days before your booking starts: 50% of the space charge)",
     });
     assert.deepEqual(AgentifiedSiteTest.view(), before);
   }
@@ -1308,7 +1308,7 @@ class AgentifiedSiteTest {
     });
     AgentifiedSiteTest.lookUpOnPage("TW-R2TB", "Fenn");
     const before = AgentifiedSiteTest.view();
-    assert.ok(before.search.includes("Garden Room"));
+    assert.ok(before.search.includes("Garden Interview Room"));
     assert.ok(before.quote.startsWith("Your price"));
     assert.ok(before.manage.startsWith("Booking TW-R2TB: confirmed"));
     const valid = {
@@ -1319,22 +1319,22 @@ class AgentifiedSiteTest {
       firstName: "Rae",
       lastName: "Holm",
       email: "rae.holm@example.com",
-      arrival: "3 pm to 5 pm",
+      arrival: "8 am to 10 am",
     };
     const cases = [
       {
-        // A taken room: the Garden Room is booked from tomorrow.
+        // A taken space: the Garden Interview Room is booked from tomorrow.
         action: IRREVERSIBLE_ACTION,
         arguments: Object.assign({}, valid, {
           checkIn: "2026-11-12",
           checkOut: "2026-11-13",
         }),
-        reason: "The Garden Room is already booked on some of those nights.",
+        reason: "The Garden Interview Room is already booked on some of those days.",
       },
       {
         action: IRREVERSIBLE_ACTION,
         arguments: Object.assign({}, valid, {guests: 3}),
-        reason: "The Garden Room sleeps up to 2 guests.",
+        reason: "The Garden Interview Room seats up to 2 people.",
       },
       {
         action: IRREVERSIBLE_ACTION,
@@ -1342,7 +1342,7 @@ class AgentifiedSiteTest {
         reason: "Enter a valid email address, like name@example.com.",
       },
       {
-        // A fee seen on an earlier day. Today it is half the room charge.
+        // A fee seen on an earlier day. Today it is half the space charge.
         action: CANCEL_ACTION,
         arguments: {
           code: "TW-R2TB",
@@ -1362,7 +1362,7 @@ class AgentifiedSiteTest {
         reason: AgentifiedSiteTest.NOT_FOUND,
       },
       {
-        // The next day, the stay that starts today can't be cancelled online.
+        // The next day, the booking that starts today can't be cancelled online.
         today: "2026-11-12",
         action: CANCEL_ACTION,
         arguments: {
@@ -1370,7 +1370,7 @@ class AgentifiedSiteTest {
           lastName: "Pell",
           expectedFeeCents: 46500,
         },
-        reason: "This stay has already started. Please talk to us at the guesthouse.",
+        reason: "This booking has already started. Please talk to us at the front desk.",
       },
     ];
     for (const item of cases) {
@@ -1432,11 +1432,11 @@ class AgentifiedSiteTest {
     assert.equal(state.rooms.length, 4);
     assert.deepEqual(state.rooms[0], {
       id: "harbor-view",
-      name: "Harbor View Room",
-      beds: "1 queen bed",
-      sleeps: 2,
-      rates: "$145.00 a night, $175.00 on Friday and Saturday nights",
-      amenities: ["Bay window over the harbor", "Shower room", "Writing desk"],
+      name: "Harbor View Desks",
+      seating: "2 hot desks",
+      seats: 2,
+      rates: "$145.00 a day, $175.00 on Friday and Saturday",
+      amenities: ["Bay window over the harbor", "Standing desks", "Whiteboard"],
       access: "Second floor, up 22 stairs. There is no elevator.",
       pets: "No pets, but assistance dogs are welcome.",
     });
@@ -1446,30 +1446,30 @@ class AgentifiedSiteTest {
     assert.deepEqual(state.extras, [
       {
         id: "breakfast",
-        name: "Harbor breakfast",
-        price: "$14.00 per guest per night",
+        name: "Coffee and pastries",
+        price: "$14.00 per person per day",
       },
       {
         id: "parking",
         name: "Parking space",
-        price: "$10.00 per night",
+        price: "$10.00 per day",
       },
       {
         id: "late-checkout",
-        name: "Late checkout until 1 pm",
-        price: "$25.00 per stay",
+        name: "Late finish until 7 pm",
+        price: "$25.00 per booking",
       },
     ]);
     assert.deepEqual(state.terms, {
-      cleaningFee: "$30.00 per stay",
-      touristTax: "$2.50 per guest per night",
-      saturdayMinimumNights: 2,
-      longestOnlineStayNights: 14,
-      arrivalTimes: ["3 pm to 5 pm", "5 pm to 7 pm", "7 pm to 9 pm", "After 9 pm (self check-in)"],
+      cleaningFee: "$30.00 per booking",
+      workspaceLevy: "$2.50 per person per day",
+      saturdayMinimumDays: 2,
+      longestOnlineBookingDays: 14,
+      arrivalTimes: ["8 am to 10 am", "10 am to 12 pm", "12 pm to 2 pm", "After 2 pm"],
       cancellationFees: [
-        "7 or more days before check-in: free",
-        "2 to 6 days before check-in: 50% of the room charge",
-        "the day before or the day of check-in: the full room charge",
+        "7 or more days before your booking starts: free",
+        "2 to 6 days before your booking starts: 50% of the space charge",
+        "the day before or the day your booking starts: the full space charge",
       ],
     });
     // The stub has no page text, so a browser check covers the facts' words and links.
@@ -1482,12 +1482,12 @@ class AgentifiedSiteTest {
       guests: 2,
       extras: [],
       total: null,
-      stillNeeds: "Choose a room. Choose a check-in date. Choose a check-out date.",
+      stillNeeds: "Choose a space. Choose a start date. Choose an end date.",
     });
     assert.deepEqual(state.lastSearch, {
       checkIn: "2026-12-09",
       checkOut: "2026-12-12",
-      dates: "Wed, Dec 9, 2026 to Sat, Dec 12, 2026 (3 nights)",
+      dates: "Wed, Dec 9, 2026 to Sat, Dec 12, 2026 (3 days)",
       guests: 2,
     });
     assert.equal(state.latestBooking, null);
@@ -1500,14 +1500,14 @@ class AgentifiedSiteTest {
         checkIn: "2026-11-11",
         checkOut: "2026-11-14",
         guest: "Iris Pell",
-        room: "Harbor View Room",
-        dates: "Wed, Nov 11, 2026 to Sat, Nov 14, 2026 (3 nights)",
-        guests: "2",
+        space: "Harbor View Desks",
+        dates: "Wed, Nov 11, 2026 to Sat, Nov 14, 2026 (3 days)",
+        people: "2",
         extras: "None",
-        total: "$510.00, paid at the guesthouse",
+        total: "$510.00, paid at the front desk",
       },
       lastName: "Pell",
-      note: "If you cancel today: $465.00 (the day before or the day of check-in: the full room charge).",
+      note: "If you cancel today: $465.00 (the day before or the day your booking starts: the full space charge).",
     });
     AgentifiedSiteTest.assertNoOtherGuests(state, "TW-7KQ2", "The state");
   }
@@ -1549,16 +1549,16 @@ class AgentifiedSiteTest {
   }
 
   /**
-   * A search through the assistant leaves every panel as it was, accepts check-in
-   * today, and lists only the free rooms that fit the guests.
+   * A search through the assistant leaves every panel as it was, accepts the first day
+   * today, and lists only the free spaces that fit the people.
    */
   static async testSearchLeavesPageAsItWas() {
     // Show something in each panel a search could change.
     AgentifiedSiteTest.searchOnPage("2026-12-09", "2026-12-12", 2);
-    AgentifiedSiteTest.button("search-results", "Book the Lantern Room").dispatch("click");
+    AgentifiedSiteTest.button("search-results", "Book the Lantern Focus Room").dispatch("click");
     AgentifiedSiteTest.lookUpOnPage("TW-7KQ2", "Pell");
     const before = AgentifiedSiteTest.view();
-    assert.ok(before.search.includes("Lantern Room"));
+    assert.ok(before.search.includes("Lantern Focus Room"));
     assert.ok(before.quote.startsWith("Your price"));
     assert.ok(before.manage.startsWith("Booking TW-7KQ2: confirmed"));
     const receipt = await AgentifiedSiteTest.run("search_rooms", {
@@ -1566,26 +1566,26 @@ class AgentifiedSiteTest {
       checkOut: "2026-11-12",
       guests: 3,
     });
-    // The Harbor View Room is booked tonight, and the Garden Room sleeps only 2.
-    // One weeknight + cleaning $30 + tax 3 × 1 × $2.50.
+    // The Harbor View Desks is booked today, and the Garden Interview Room seats only 2.
+    // One weekday + cleaning $30 + levy 3 × 1 × $2.50.
     assert.deepEqual(receipt.result, {
       ok: true,
       checkIn: "2026-11-11",
       checkOut: "2026-11-12",
-      dates: "Wed, Nov 11, 2026 to Thu, Nov 12, 2026 (1 night)",
+      dates: "Wed, Nov 11, 2026 to Thu, Nov 12, 2026 (1 day)",
       guests: 3,
       freeRooms: [
         {
           roomId: "lantern",
-          room: "Lantern Room",
-          sleeps: 3,
-          price: "1 night: $162.50 with the cleaning fee and tourist tax",
+          space: "Lantern Focus Room",
+          seats: 3,
+          price: "1 day: $162.50 with the cleaning fee and workspace levy",
         },
         {
           roomId: "net-loft",
-          room: "Net Loft Suite",
-          sleeps: 4,
-          price: "1 night: $247.50 with the cleaning fee and tourist tax",
+          space: "Net Loft Meeting Room",
+          seats: 4,
+          price: "1 day: $247.50 with the cleaning fee and workspace levy",
         },
       ],
     });
@@ -1606,57 +1606,57 @@ class AgentifiedSiteTest {
       guests: 3,
       extras: ["breakfast", "parking", "late-checkout"],
     });
-    // Thursday and Sunday are weeknights; Friday and Saturday are weekend nights.
+    // Thursday and Sunday are weekdays; Friday and Saturday are weekend days.
     assert.deepEqual(receipt.result, {
       ok: true,
       roomId: "lantern",
-      room: "Lantern Room",
+      space: "Lantern Focus Room",
       checkIn: "2026-11-26",
       checkOut: "2026-11-30",
-      dates: "Thu, Nov 26, 2026 to Mon, Nov 30, 2026 (4 nights)",
+      dates: "Thu, Nov 26, 2026 to Mon, Nov 30, 2026 (4 days)",
       guests: 3,
-      extras: ["Harbor breakfast", "Parking space", "Late checkout until 1 pm"],
+      extras: ["Coffee and pastries", "Parking space", "Late finish until 7 pm"],
       lines: [
         {
-          item: "Weeknights",
-          detail: "2 nights × $125.00",
+          item: "Weekdays",
+          detail: "2 days × $125.00",
           amount: "$250.00",
         },
         {
-          item: "Weekend nights",
-          detail: "2 nights × $150.00",
+          item: "Weekend days",
+          detail: "2 days × $150.00",
           amount: "$300.00",
         },
         {
-          item: "Harbor breakfast",
-          detail: "3 guests × 4 nights × $14.00",
+          item: "Coffee and pastries",
+          detail: "3 people × 4 days × $14.00",
           amount: "$168.00",
         },
         {
           item: "Parking space",
-          detail: "4 nights × $10.00",
+          detail: "4 days × $10.00",
           amount: "$40.00",
         },
         {
-          item: "Late checkout until 1 pm",
-          detail: "per stay",
+          item: "Late finish until 7 pm",
+          detail: "per booking",
           amount: "$25.00",
         },
         {
           item: "Cleaning fee",
-          detail: "per stay",
+          detail: "per booking",
           amount: "$30.00",
         },
         {
-          item: "Tourist tax",
-          detail: "3 guests × 4 nights × $2.50",
+          item: "Workspace levy",
+          detail: "3 people × 4 days × $2.50",
           amount: "$30.00",
         },
       ],
       // 250 + 300 + 168 + 40 + 25 + 30 + 30.
       total: "$843.00",
     });
-    // A Friday night alone is a weekend night but not a Saturday night, so one night is enough.
+    // A Friday alone is a weekend day but not a Saturday, so one day is enough.
     const friday = await AgentifiedSiteTest.run("quote_stay", {
       roomId: "garden",
       checkIn: "2026-11-27",
@@ -1665,18 +1665,18 @@ class AgentifiedSiteTest {
     });
     assert.deepEqual(friday.result.lines, [
       {
-        item: "Weekend nights",
-        detail: "1 night × $160.00",
+        item: "Weekend days",
+        detail: "1 day × $160.00",
         amount: "$160.00",
       },
       {
         item: "Cleaning fee",
-        detail: "per stay",
+        detail: "per booking",
         amount: "$30.00",
       },
       {
-        item: "Tourist tax",
-        detail: "2 guests × 1 night × $2.50",
+        item: "Workspace levy",
+        detail: "2 people × 1 day × $2.50",
         amount: "$5.00",
       },
     ]);
@@ -1691,7 +1691,7 @@ class AgentifiedSiteTest {
   static async testStayLimits() {
     const accepted = [
       {
-        label: "the longest stay, 14 nights, with the Lantern Room's 3 guests",
+        label: "the longest booking, 14 days, with the Lantern Focus Room's 3 guests",
         stay: {
           roomId: "lantern",
           checkIn: "2026-11-25",
@@ -1700,7 +1700,7 @@ class AgentifiedSiteTest {
         },
       },
       {
-        label: "check-in today",
+        label: "first day today",
         stay: {
           roomId: "garden",
           checkIn: TODAY,
@@ -1709,7 +1709,7 @@ class AgentifiedSiteTest {
         },
       },
       {
-        label: "a Saturday night in a two-night stay",
+        label: "a Saturday in a two-day booking",
         stay: {
           roomId: "harbor-view",
           checkIn: "2026-11-14",
@@ -1730,7 +1730,7 @@ class AgentifiedSiteTest {
           checkOut: "2026-12-10",
           guests: 3,
         },
-        errors: {checkOut: "You can book up to 14 nights online. Call us for longer stays."},
+        errors: {checkOut: "You can book up to 14 days online. Call us for longer bookings."},
       },
       {
         stay: {
@@ -1739,7 +1739,7 @@ class AgentifiedSiteTest {
           checkOut: "2026-11-15",
           guests: 2,
         },
-        errors: {checkOut: "Stays that include a Saturday night need at least 2 nights."},
+        errors: {checkOut: "Bookings that include a Saturday need at least 2 days."},
       },
       {
         stay: {
@@ -1748,7 +1748,7 @@ class AgentifiedSiteTest {
           checkOut: "2026-11-11",
           guests: 1,
         },
-        errors: {checkIn: "Check-in can't be in the past."},
+        errors: {checkIn: "The start date can't be in the past."},
       },
       {
         stay: {
@@ -1757,7 +1757,7 @@ class AgentifiedSiteTest {
           checkOut: "2026-11-27",
           guests: 1,
         },
-        errors: {checkOut: "Check-out must be after check-in."},
+        errors: {checkOut: "The end date must be after the start date."},
       },
       {
         stay: {
@@ -1766,7 +1766,7 @@ class AgentifiedSiteTest {
           checkOut: "2026-11-27",
           guests: 4,
         },
-        errors: {guests: "The Lantern Room sleeps up to 3 guests."},
+        errors: {guests: "The Lantern Focus Room seats up to 3 people."},
       },
       {
         stay: {
@@ -1775,7 +1775,7 @@ class AgentifiedSiteTest {
           checkOut: "2026-11-27",
           guests: 0,
         },
-        errors: {guests: "Choose at least 1 guest."},
+        errors: {guests: "Choose at least 1 person."},
       },
       {
         stay: {
@@ -1784,7 +1784,7 @@ class AgentifiedSiteTest {
           checkOut: "2026-11-13",
           guests: 2,
         },
-        errors: {roomId: "The Harbor View Room is already booked on some of those nights."},
+        errors: {roomId: "The Harbor View Desks is already booked on some of those days."},
       },
       {
         stay: {
@@ -1805,7 +1805,7 @@ class AgentifiedSiteTest {
       checkIn: "2026-11-25",
       checkOut: "2026-11-27",
       guests: 5,
-    }), {guests: "Our largest room sleeps up to 4 guests."});
+    }), {guests: "Our largest space seats up to 4 people."});
     await assert.rejects(AgentifiedSiteTest.call("quote_stay", {
       roomId: "penthouse",
       checkIn: "2026-11-25",
@@ -1816,10 +1816,10 @@ class AgentifiedSiteTest {
 
   /**
    * Filling the booking form changes the form, its price on screen and the state, keeps
-   * the visitor's own details, and a refused stay or a bad id changes nothing.
+   * the visitor's own details, and a refused booking or a bad id changes nothing.
    */
   static async testFillBookingForm() {
-    // Start from a form that differs from the new stay in every field.
+    // Start from a form that differs from the new booking in every field.
     AgentifiedSiteTest.draftOnPage({
       roomId: "harbor-view",
       checkIn: "2026-12-03",
@@ -1842,14 +1842,14 @@ class AgentifiedSiteTest {
     // The visitor may be typing in the chat, so only the page's own handlers move focus.
     assert.deepEqual(AgentifiedSiteTest.focusedIds(), [], "website_fill_booking_form moved focus.");
     AgentifiedSiteTest.checkOldErrorCleared(oldError, "website_fill_booking_form");
-    // 2 weeknights × $125 + breakfast 3 × 2 × $14 + cleaning $30 + tax 3 × 2 × $2.50.
+    // 2 weekdays × $125 + coffee and pastries 3 × 2 × $14 + cleaning $30 + levy 3 × 2 × $2.50.
     assert.deepEqual(receipt.result, {
       ok: true,
       bookingForm: {
         roomId: "lantern",
         checkIn: "2026-11-25",
         checkOut: "2026-11-27",
-        dates: "Wed, Nov 25, 2026 to Fri, Nov 27, 2026 (2 nights)",
+        dates: "Wed, Nov 25, 2026 to Fri, Nov 27, 2026 (2 days)",
         guests: 3,
         extras: ["breakfast"],
         total: "$379.00",
@@ -1863,15 +1863,15 @@ class AgentifiedSiteTest {
     assert.equal(after.form["book-guests"], "3");
     assert.deepEqual(after.extras, ["breakfast"]);
     assert.ok(after.quote.startsWith("Your price"));
-    assert.ok(after.quote.includes("Total Pay at the guesthouse $379.00"));
-    assert.equal(after.status, "Your stay costs $379.00.");
+    assert.ok(after.quote.includes("Total Pay at the front desk $379.00"));
+    assert.equal(after.status, "Your booking costs $379.00.");
     assert.equal(after.form["book-firstName"], "Typed");
     assert.equal(after.form["book-lastName"], "Name");
     assert.deepEqual(after.bookings, before.bookings);
     const state = await AgentifiedSiteTest.readState(AgentifiedSiteTest.registry());
     assert.deepEqual(state.bookingForm, receipt.result.bookingForm);
 
-    // A stay that breaks a rule, and differs from the form in every field, changes nothing.
+    // A booking that breaks a rule, and differs from the form in every field, changes nothing.
     const refused = await AgentifiedSiteTest.run("fill_booking_form", {
       roomId: "garden",
       checkIn: "2026-12-05",
@@ -1879,7 +1879,7 @@ class AgentifiedSiteTest {
       guests: 2,
       extras: ["late-checkout"],
     });
-    AgentifiedSiteTest.assertRefused(refused, {checkOut: "Stays that include a Saturday night need at least 2 nights."});
+    AgentifiedSiteTest.assertRefused(refused, {checkOut: "Bookings that include a Saturday need at least 2 days."});
     assert.deepEqual(AgentifiedSiteTest.view(), after);
     await assert.rejects(AgentifiedSiteTest.call("fill_booking_form", {
       roomId: "penthouse",
@@ -1911,7 +1911,7 @@ class AgentifiedSiteTest {
       code: " tw-7kq2 ",
       lastName: "PELL",
     });
-    // Room charge: 2 weeknights × $145 + 1 weekend night × $175 = $465. Check-in is today: all of it.
+    // Space charge: 2 weekdays × $145 + 1 weekend day × $175 = $465. The first day is today: all of it.
     assert.deepEqual(receipt.result, {
       ok: true,
       booking: {
@@ -1921,18 +1921,18 @@ class AgentifiedSiteTest {
         checkIn: "2026-11-11",
         checkOut: "2026-11-14",
         guest: "Iris Pell",
-        room: "Harbor View Room",
-        dates: "Wed, Nov 11, 2026 to Sat, Nov 14, 2026 (3 nights)",
-        guests: "2",
+        space: "Harbor View Desks",
+        dates: "Wed, Nov 11, 2026 to Sat, Nov 14, 2026 (3 days)",
+        people: "2",
         extras: "None",
-        // $465 + cleaning $30 + tax 2 × 3 × $2.50.
-        total: "$510.00, paid at the guesthouse",
+        // $465 + cleaning $30 + levy 2 × 3 × $2.50.
+        total: "$510.00, paid at the front desk",
       },
-      note: "If you cancel today: $465.00 (the day before or the day of check-in: the full room charge).",
+      note: "If you cancel today: $465.00 (the day before or the day your booking starts: the full space charge).",
       cancellation: {
         fee: "$465.00",
         feeCents: 46500,
-        rule: "the day before or the day of check-in: the full room charge",
+        rule: "the day before or the day your booking starts: the full space charge",
       },
     });
     assert.deepEqual(AgentifiedSiteTest.view(), before);
@@ -1971,11 +1971,11 @@ class AgentifiedSiteTest {
   }
 
   /**
-   * The cancellation fee follows each tier, on both sides of each boundary, and a stay
+   * The cancellation fee follows each tier, on both sides of each boundary, and a booking
    * that has started can't be cancelled online.
    */
   static async testCancellationFeeTiers() {
-    // Book a stay exactly 7 days ahead, the first day of the free tier.
+    // Book a space exactly 7 days ahead, the first day of the free tier.
     const placed = await AgentifiedSiteTest.call(IRREVERSIBLE_ACTION, {
       roomId: "lantern",
       checkIn: "2026-11-18",
@@ -1984,7 +1984,7 @@ class AgentifiedSiteTest {
       firstName: "Kit",
       lastName: "Varga",
       email: "kit.varga@example.com",
-      arrival: "7 pm to 9 pm",
+      arrival: "12 pm to 2 pm",
     }, AgentifiedSiteTest.approve);
     assert.equal(placed.result.ok, true, placed.result.reason);
     const cases = [
@@ -1994,15 +1994,15 @@ class AgentifiedSiteTest {
         lastName: "Varga",
         fee: "no charge",
         feeCents: 0,
-        rule: "7 or more days before check-in: free",
+        rule: "7 or more days before your booking starts: free",
       },
       {
-        // 6 days ahead. Harbor View, 3 weeknights × $145 + Friday $175 = $610; half.
+        // 6 days ahead. Harbor View, 3 weekdays × $145 + Friday $175 = $610; half.
         code: "TW-R2TB",
         lastName: "Fenn",
         fee: "$305.00",
         feeCents: 30500,
-        rule: "2 to 6 days before check-in: 50% of the room charge",
+        rule: "2 to 6 days before your booking starts: 50% of the space charge",
       },
       {
         // 2 days ahead. Lantern, Friday and Saturday 2 × $150 = $300; half.
@@ -2010,7 +2010,7 @@ class AgentifiedSiteTest {
         lastName: "Marsh",
         fee: "$150.00",
         feeCents: 15000,
-        rule: "2 to 6 days before check-in: 50% of the room charge",
+        rule: "2 to 6 days before your booking starts: 50% of the space charge",
       },
       {
         // 1 day ahead. Garden, Thursday $135 + Friday $160 + Saturday $160 + Sunday $135 = $590; all of it.
@@ -2018,15 +2018,15 @@ class AgentifiedSiteTest {
         lastName: "Reyes",
         fee: "$590.00",
         feeCents: 59000,
-        rule: "the day before or the day of check-in: the full room charge",
+        rule: "the day before or the day your booking starts: the full space charge",
       },
       {
-        // Check-in today. Harbor View, $145 + $145 + Friday $175 = $465; all of it.
+        // First day today. Harbor View, $145 + $145 + Friday $175 = $465; all of it.
         code: "TW-7KQ2",
         lastName: "Pell",
         fee: "$465.00",
         feeCents: 46500,
-        rule: "the day before or the day of check-in: the full room charge",
+        rule: "the day before or the day your booking starts: the full space charge",
       },
     ];
     for (const item of cases) {
@@ -2040,7 +2040,7 @@ class AgentifiedSiteTest {
         rule: item.rule,
       }, item.code);
     }
-    // The next day, the stay that started today can't be cancelled online.
+    // The next day, the booking that started today can't be cancelled online.
     Calendar.fixedToday = "2026-11-12";
     try {
       const started = await AgentifiedSiteTest.run("look_up_booking", {
@@ -2048,7 +2048,7 @@ class AgentifiedSiteTest {
         lastName: "Pell",
       });
       assert.equal(started.result.cancellation, null);
-      assert.equal(started.result.note, "This stay has started, so it can't be cancelled online. Please talk to us at the guesthouse.");
+      assert.equal(started.result.note, "This booking has started, so it can't be cancelled online. Please talk to us at the front desk.");
     } finally {
       Calendar.fixedToday = TODAY;
     }
@@ -2072,8 +2072,8 @@ class AgentifiedSiteTest {
       lastName: " Silva ",
       email: " ana.silva@example.com ",
       phone: " +1 (555) 010-2020 ",
-      arrival: "5 pm to 7 pm",
-      requests: "  A travel cot, please.  ",
+      arrival: "10 am to 12 pm",
+      requests: "  A monitor, please.  ",
     };
     // The page's own form books it first.
     const formCode = AgentifiedSiteTest.submitBookingForm(request);
@@ -2084,7 +2084,7 @@ class AgentifiedSiteTest {
       assert.equal(cleared.form[id], id === "book-guests" ? "2" : "", id);
     }
     assert.deepEqual(cleared.extras, []);
-    // Free the room again with the page's own cancel button. Check-in is 28 days away: free.
+    // Free the space again with the page's own cancel button. The first day is 28 days away: free.
     AgentifiedSiteTest.lookUpOnPage(formCode, "Silva");
     AgentifiedSiteTest.button("manage-result", "Cancel this booking").dispatch("click");
     assert.equal(AgentifiedSiteTest.bookingRecord(formCode).status, "cancelled");
@@ -2097,7 +2097,7 @@ class AgentifiedSiteTest {
       firstName: "Bo",
       lastName: "Lund",
       email: "bo.lund@example.com",
-      arrival: "3 pm to 5 pm",
+      arrival: "8 am to 10 am",
     });
     AgentifiedSiteTest.searchOnPage("2026-12-09", "2026-12-12", 4);
     AgentifiedSiteTest.draftOnPage({
@@ -2107,7 +2107,7 @@ class AgentifiedSiteTest {
       guests: 4,
     });
     const before = AgentifiedSiteTest.view();
-    assert.ok(before.search.includes("Net Loft Suite"));
+    assert.ok(before.search.includes("Net Loft Meeting Room"));
     assert.ok(before.quote.startsWith("Your price"));
     assert.equal(before.confirmationHidden, false);
 
@@ -2129,21 +2129,21 @@ class AgentifiedSiteTest {
       lastName: "Silva",
       email: "ana.silva@example.com",
       phone: "+1 (555) 010-2020",
-      arrival: "5 pm to 7 pm",
-      requests: "A travel cot, please.",
+      arrival: "10 am to 12 pm",
+      requests: "A monitor, please.",
     });
-    // 2 weeknights × $210 + Friday $250 + breakfast 4 × 3 × $14 + parking 3 × $10
-    // + late checkout $25 + cleaning $30 + tax 4 × 3 × $2.50.
+    // 2 weekdays × $210 + Friday $250 + coffee and pastries 4 × 3 × $14 + parking 3 × $10
+    // + late finish $25 + cleaning $30 + levy 4 × 3 × $2.50.
     assert.equal(fromAssistant.quote.total, 95300);
-    assert.equal(receipt.result.booking.total, "$953.00, paid at the guesthouse");
+    assert.equal(receipt.result.booking.total, "$953.00, paid at the front desk");
     assert.equal(receipt.result.booking.guest, "Ana Silva");
     // Each panel shows the new booking.
     const after = AgentifiedSiteTest.view();
     assert.equal(after.confirmedCode, code);
     assert.equal(after.confirmationHidden, false);
     assert.ok(after.confirmation.startsWith(`Booked! Your confirmation code is ${code}.`));
-    assert.ok(after.search.startsWith("No rooms are free for those dates."));
-    assert.equal(after.quote, "To see your price: The Net Loft Suite is already booked on some of those nights.");
+    assert.ok(after.search.startsWith("No spaces are free for those dates."));
+    assert.equal(after.quote, "To see your price: The Net Loft Meeting Room is already booked on some of those days.");
     assert.equal(after.status, `Booking confirmed. Your confirmation code is ${code}.`);
     // The form keeps what the visitor typed, and the Manage panel is unchanged.
     assert.deepEqual(after.form, before.form);
@@ -2155,10 +2155,10 @@ class AgentifiedSiteTest {
 
   /**
    * Each booking the site refuses returns ok false with the site's message, and the
-   * page, the stored bookings and every panel stay as they were.
+   * page, the stored bookings and every panel remain as they were.
    */
   static async testPlaceBookingRefusalsChangeNothing() {
-    // Show a different stay in each panel the booking could change.
+    // Show a different booking in each panel the booking could change.
     AgentifiedSiteTest.searchOnPage("2026-11-16", "2026-11-18", 2);
     AgentifiedSiteTest.draftOnPage({
       roomId: "garden",
@@ -2167,7 +2167,7 @@ class AgentifiedSiteTest {
       guests: 2,
     });
     const before = AgentifiedSiteTest.view();
-    assert.ok(before.search.includes("Garden Room"));
+    assert.ok(before.search.includes("Garden Interview Room"));
     assert.ok(before.quote.startsWith("Your price"));
     const valid = {
       roomId: "garden",
@@ -2177,7 +2177,7 @@ class AgentifiedSiteTest {
       firstName: "Rae",
       lastName: "Holm",
       email: "rae.holm@example.com",
-      arrival: "3 pm to 5 pm",
+      arrival: "8 am to 10 am",
     };
     const cases = [
       {
@@ -2185,25 +2185,25 @@ class AgentifiedSiteTest {
           checkIn: "2026-11-12",
           checkOut: "2026-11-13",
         },
-        errors: {roomId: "The Garden Room is already booked on some of those nights."},
+        errors: {roomId: "The Garden Interview Room is already booked on some of those days."},
       },
       {
         change: {guests: 3},
-        errors: {guests: "The Garden Room sleeps up to 2 guests."},
+        errors: {guests: "The Garden Interview Room seats up to 2 people."},
       },
       {
         change: {
           checkIn: "2026-11-10",
           checkOut: "2026-11-12",
         },
-        errors: {checkIn: "Check-in can't be in the past."},
+        errors: {checkIn: "The start date can't be in the past."},
       },
       {
         change: {
           checkIn: "2026-12-05",
           checkOut: "2026-12-06",
         },
-        errors: {checkOut: "Stays that include a Saturday night need at least 2 nights."},
+        errors: {checkOut: "Bookings that include a Saturday need at least 2 days."},
       },
       {
         change: {firstName: "   "},
@@ -2253,14 +2253,14 @@ class AgentifiedSiteTest {
       email: "lev.arno@example.com",
       // Exactly 7 digits.
       phone: "555-0101",
-      arrival: "5 pm to 7 pm",
+      arrival: "10 am to 12 pm",
       // Exactly 500 characters.
       requests: "x".repeat(500),
     }, AgentifiedSiteTest.approve);
     assert.equal(placed.result.ok, true, placed.result.reason);
     const code = placed.result.booking.code;
     assert.equal(AgentifiedSiteTest.bookingRecord(code).guest.requests.length, 500);
-    // Free the room again with the page's own cancel button. Check-in is 40 days away: free.
+    // Free the space again with the page's own cancel button. The first day is 40 days away: free.
     AgentifiedSiteTest.lookUpOnPage(code, "Arno");
     AgentifiedSiteTest.button("manage-result", "Cancel this booking").dispatch("click");
     const looked = await AgentifiedSiteTest.run("look_up_booking", {
@@ -2277,7 +2277,7 @@ class AgentifiedSiteTest {
    * cancel button does, and updates every panel it can change.
    */
   static async testCancelBookingMatchesPageButton() {
-    // The assistant books a stay, so the confirmation box shows it.
+    // The assistant books a space, so the confirmation box shows it.
     const placed = await AgentifiedSiteTest.call(IRREVERSIBLE_ACTION, {
       roomId: "lantern",
       checkIn: "2026-12-15",
@@ -2286,7 +2286,7 @@ class AgentifiedSiteTest {
       firstName: "Cy",
       lastName: "Moss",
       email: "cy.moss@example.com",
-      arrival: "3 pm to 5 pm",
+      arrival: "8 am to 10 am",
     }, AgentifiedSiteTest.approve);
     const code = placed.result.booking.code;
     // Show something in each panel the cancellation can change.
@@ -2300,8 +2300,8 @@ class AgentifiedSiteTest {
     AgentifiedSiteTest.lookUpOnPage("TW-7KQ2", "Pell");
     const before = AgentifiedSiteTest.view();
     assert.equal(before.confirmedCode, code);
-    assert.ok(!before.search.includes("Lantern Room"));
-    assert.equal(before.quote, "To see your price: The Lantern Room is already booked on some of those nights.");
+    assert.ok(!before.search.includes("Lantern Focus Room"));
+    assert.equal(before.quote, "To see your price: The Lantern Focus Room is already booked on some of those days.");
     const recordBefore = AgentifiedSiteTest.bookingRecord(code);
     // In the turn it cancels, the agent reads today's fee first.
     const looked = await AgentifiedSiteTest.run("look_up_booking", {
@@ -2328,14 +2328,14 @@ class AgentifiedSiteTest {
     const after = AgentifiedSiteTest.view();
     assert.equal(after.confirmationHidden, true);
     assert.equal(after.confirmedCode, null);
-    assert.ok(after.search.includes("Lantern Room"));
+    assert.ok(after.search.includes("Lantern Focus Room"));
     assert.ok(after.quote.startsWith("Your price"));
     assert.ok(after.manage.startsWith(`Booking ${code}: cancelled`));
     assert.equal(after.status, `Booking ${code} is cancelled. Cancelled free of charge.`);
     assert.deepEqual(after.form, before.form);
 
     // With a fee: the page's own button and the assistant store the same kind of change.
-    // Both bookings are 2 days ahead, so half the room charge.
+    // Both bookings are 2 days ahead, so half the space charge.
     AgentifiedSiteTest.lookUpOnPage("TW-C8VN", "Marsh");
     const marshBefore = AgentifiedSiteTest.bookingRecord("TW-C8VN");
     AgentifiedSiteTest.button("manage-result", "Cancel this booking").dispatch("click");
@@ -2366,7 +2366,7 @@ class AgentifiedSiteTest {
   /**
    * Each cancellation the site refuses returns ok false with the site's message and
    * changes nothing: a fee from an earlier day, a wrong fee or name, a booking already
-   * cancelled, and a stay that has started.
+   * cancelled, and a booking that has started.
    */
   static async testCancelBookingRefusalsChangeNothing() {
     // Show something in each panel a cancellation of TW-W6HJ (Garden, Nov 20-27) would change.
@@ -2378,7 +2378,7 @@ class AgentifiedSiteTest {
       firstName: "Dee",
       lastName: "Park",
       email: "dee.park@example.com",
-      arrival: "After 9 pm (self check-in)",
+      arrival: "After 2 pm",
     });
     AgentifiedSiteTest.searchOnPage("2026-11-20", "2026-11-22", 1);
     AgentifiedSiteTest.draftOnPage({
@@ -2389,7 +2389,7 @@ class AgentifiedSiteTest {
     });
     AgentifiedSiteTest.lookUpOnPage("TW-R2TB", "Fenn");
     const before = AgentifiedSiteTest.view();
-    assert.ok(!before.search.includes("Garden Room"));
+    assert.ok(!before.search.includes("Garden Interview Room"));
     assert.equal(before.confirmationHidden, false);
     const stale = "The cancellation fee has changed. Look up the booking again to see today's fee.";
     const cases = [
@@ -2437,7 +2437,7 @@ class AgentifiedSiteTest {
           lastName: "Pell",
           expectedFeeCents: 46500,
         },
-        errors: {code: "This stay has already started. Please talk to us at the guesthouse."},
+        errors: {code: "This booking has already started. Please talk to us at the front desk."},
       },
     ];
     for (const item of cases) {
@@ -2464,7 +2464,7 @@ class AgentifiedSiteTest {
       lastName: "Sund",
       email: "pia.sund@example.com",
       phone: "+1 555 010 3344",
-      arrival: "7 pm to 9 pm",
+      arrival: "12 pm to 2 pm",
       requests: "We arrive by ferry with two bikes.",
     };
     const placed = await AgentifiedSiteTest.call(IRREVERSIBLE_ACTION, Object.assign({
@@ -2509,7 +2509,7 @@ class AgentifiedSiteTest {
         })).result,
       },
       {
-        label: "A search over other guests' nights",
+        label: "A search over other visitors' days",
         value: (await AgentifiedSiteTest.run("search_rooms", {
           checkIn: "2026-11-12",
           checkOut: "2026-11-20",
@@ -2555,7 +2555,7 @@ class AgentifiedSiteTest {
             firstName: "Lu",
             lastName: "Tan",
             email: "lu.tan@example.com",
-            arrival: "3 pm to 5 pm",
+            arrival: "8 am to 10 am",
           },
         }).details,
       },
@@ -2753,7 +2753,7 @@ test("the state reader gives data, today and page state, and no other guests", A
 test("the sample queries can be answered", AgentifiedSiteTest.testSampleQueriesHaveAnswers);
 test("a search leaves the page as it was and filters by guests", AgentifiedSiteTest.testSearchLeavesPageAsItWas);
 test("a quote matches hand-worked prices and changes nothing", AgentifiedSiteTest.testQuoteMatchesHandWorkedPrices);
-test("stay limits accept the limit and refuse past it", AgentifiedSiteTest.testStayLimits);
+test("booking limits accept the limit and refuse past it", AgentifiedSiteTest.testStayLimits);
 test("filling the booking form changes the form and refusals change nothing", AgentifiedSiteTest.testFillBookingForm);
 test("the look-up finds the demo booking and refuses near misses", AgentifiedSiteTest.testLookUpBooking);
 test("cancellation fees follow each tier", AgentifiedSiteTest.testCancellationFeeTiers);

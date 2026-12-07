@@ -4,7 +4,7 @@ import { PriceCalculator } from "./price-calculator.js";
 import { StayRules } from "./stay-rules.js";
 
 /**
- * Keeps the guesthouse's bookings in memory and runs the booking operations:
+ * Keeps the workspace's bookings in memory and runs the booking operations:
  * search, quote, place, look up and cancel.
  *
  * Each operation returns an object. When the input breaks a rule, it holds
@@ -22,7 +22,7 @@ export class ReservationBook {
       const stay = {
         roomId: existing.roomId,
         checkIn: checkIn,
-        checkOut: Calendar.addDays(checkIn, existing.nights),
+        checkOut: Calendar.addDays(checkIn, existing.days),
         guests: existing.guests,
         extras: [],
       };
@@ -38,7 +38,7 @@ export class ReservationBook {
    * Build a confirmed booking with its price.
    *
    * :param code: the confirmation code
-   * :param stay: room id, check-in, check-out, guests and extra ids
+   * :param stay: space id, start date, end date, guests and extra ids
    * :param guest: the guest's details
    * :return: the booking
    */
@@ -54,17 +54,17 @@ export class ReservationBook {
   }
 
   /**
-   * Check that no confirmed booking for a room overlaps a stay.
+   * Check that no confirmed booking for a space overlaps a booking.
    *
-   * :param roomId: the room
-   * :param checkIn: the arrival date
-   * :param checkOut: the departure date
-   * :return: true when the room is free every night of the stay
+   * :param roomId: the space
+   * :param checkIn: the first date
+   * :param checkOut: the last date
+   * :return: true when the space is free every day of the booking
    */
   isFree(roomId, checkIn, checkOut) {
     for (const booking of this.bookings) {
       const other = booking.stay;
-      // Stays may touch: a guest can arrive on the day another leaves.
+      // Bookings may touch: a visitor can arrive on the day another leaves.
       if (booking.status === "confirmed" && other.roomId === roomId
         && other.checkIn < checkOut && checkIn < other.checkOut) {
         return false;
@@ -74,13 +74,13 @@ export class ReservationBook {
   }
 
   /**
-   * Search availability: list the rooms that fit the guests and are free for
-   * the whole stay, each priced without extras.
+   * Search availability: list the spaces that fit the people and are free for
+   * the whole booking, each priced without extras.
    *
-   * :param checkIn: the arrival date as "YYYY-MM-DD"
-   * :param checkOut: the departure date as "YYYY-MM-DD"
-   * :param guests: the number of guests
-   * :return: errors, or rooms as a list of { room, quote }
+   * :param checkIn: the first date as "YYYY-MM-DD"
+   * :param checkOut: the last date as "YYYY-MM-DD"
+   * :param guests: the number of people
+   * :return: errors, or spaces as a list of { room, quote }
    */
   search(checkIn, checkOut, guests) {
     const stay = {
@@ -93,7 +93,7 @@ export class ReservationBook {
     if (Object.keys(errors).length > 0) return { errors };
     const rooms = [];
     for (const room of GuesthouseData.ROOMS) {
-      if (guests <= room.maxGuests && this.isFree(room.id, checkIn, checkOut)) {
+      if (guests <= room.maxSeats && this.isFree(room.id, checkIn, checkOut)) {
         rooms.push({
           room: room,
           quote: PriceCalculator.quote(room, stay),
@@ -104,32 +104,32 @@ export class ReservationBook {
   }
 
   /**
-   * Price a stay in one room with extras, if it follows the rules and the
-   * room is free.
+   * Price a booking in one space with extras, if it follows the rules and the
+   * space is free.
    *
-   * :param stay: room id, check-in, check-out, guests and extra ids
+   * :param stay: space id, start date, end date, guests and extra ids
    * :return: errors, or the itemized quote
    */
   quote(stay) {
     const draft = ReservationBook.copyStay(stay);
     const room = GuesthouseData.findById(GuesthouseData.ROOMS, draft.roomId);
     // Start with the room so its message comes first.
-    const errors = room ? {} : { roomId: "Choose a room." };
+    const errors = room ? {} : { roomId: "Choose a space." };
     Object.assign(errors, StayRules.checkStay(draft, room));
     if (room && Object.keys(errors).length === 0 && !this.isFree(room.id, draft.checkIn, draft.checkOut)) {
-      errors.roomId = `The ${room.name} is already booked on some of those nights.`;
+      errors.roomId = `The ${room.name} is already booked on some of those days.`;
     }
     if (Object.keys(errors).length > 0) return { errors };
     return { quote: PriceCalculator.quote(room, draft) };
   }
 
   /**
-   * Check a booking without placing it or changing anything: every stay rule,
-   * a free room and the guest's details. place() runs this same check first.
+   * Check a booking without placing it or changing anything: every booking rule,
+   * a free space and the guest's details. place() runs this same check first.
    *
-   * :param stay: room id, check-in, check-out, guests and extra ids
+   * :param stay: space id, start date, end date, guests and extra ids
    * :param guest: first name, last name, email, phone, arrival and requests
-   * :return: errors, or the stay, the guest's details and the quote that place() would store
+   * :return: errors, or the booking, the guest's details and the quote that place() would store
    */
   checkPlace(stay, guest) {
     const draft = ReservationBook.copyStay(stay);
@@ -145,10 +145,10 @@ export class ReservationBook {
   }
 
   /**
-   * Place a booking. No payment is taken: guests pay at the guesthouse.
+   * Place a booking. No payment is taken: visitors pay at the front desk.
    * The guest's details are stored without the spaces around them.
    *
-   * :param stay: room id, check-in, check-out, guests and extra ids
+   * :param stay: space id, start date, end date, guests and extra ids
    * :param guest: first name, last name, email, phone, arrival and requests
    * :return: errors, or the new booking with its confirmation code
    */
@@ -162,9 +162,9 @@ export class ReservationBook {
   }
 
   /**
-   * Copy a stay's room, dates, guests and extras. Missing extras mean none.
+   * Copy a booking's space, dates, guests and extras. Missing extras mean none.
    *
-   * :param stay: room id, check-in, check-out, guests and extra ids
+   * :param stay: space id, start date, end date, guests and extra ids
    * :return: the copy
    */
   static copyStay(stay) {
@@ -219,9 +219,9 @@ export class ReservationBook {
     if (found.errors) return found;
     if (found.booking.status === "cancelled") return { errors: { code: "This booking is already cancelled." } };
     if (!found.cancellation) {
-      return { errors: { code: "This stay has already started. Please talk to us at the guesthouse." } };
+      return { errors: { code: "This booking has already started. Please talk to us at the front desk." } };
     }
-    // The fee goes up as check-in gets closer, so a fee shown yesterday may be wrong today.
+    // The fee goes up as the first day gets closer, so a fee shown yesterday may be wrong today.
     if (found.cancellation.fee !== expectedFee) {
       return { errors: { code: "The cancellation fee has changed. Look up the booking again to see today's fee." } };
     }
@@ -254,11 +254,11 @@ export class ReservationBook {
    */
   static cancellationTerms(booking) {
     const daysAhead = Calendar.daysBetween(Calendar.today(), booking.stay.checkIn);
-    // No tier matches a cancelled booking or a stay that has started.
+    // No tier matches a cancelled booking or a booking that has started.
     for (const tier of GuesthouseData.CANCELLATION_TIERS) {
       if (booking.status === "confirmed" && daysAhead >= tier.minDays) {
         return {
-          fee: Math.round(booking.quote.roomCharge * tier.feeShare),
+          fee: Math.round(booking.quote.spaceCharge * tier.feeShare),
           rule: tier.rule,
         };
       }

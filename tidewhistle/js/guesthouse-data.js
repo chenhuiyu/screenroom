@@ -1,120 +1,120 @@
 /**
- * The guesthouse's rooms, extras, fees, house rules and existing bookings.
+ * The workspace's spaces, extras, fees, house rules and existing bookings.
  *
  * Prices are whole US cents. policies.html shows the same fees and
- * cancellation tiers to guests, so change both together.
+ * cancellation tiers to visitors, so change both together.
  */
 export class GuesthouseData {
-  /** The rooms. The weekend rate is for Friday and Saturday nights. */
+  /** The spaces. The weekend rate is for Friday and Saturday. */
   static ROOMS = [
     {
       id: "harbor-view",
-      name: "Harbor View Room",
-      beds: "1 queen bed",
-      maxGuests: 2,
-      nightlyRate: 14500,
+      name: "Harbor View Desks",
+      seating: "2 hot desks",
+      maxSeats: 2,
+      dailyRate: 14500,
       weekendRate: 17500,
-      amenities: ["Bay window over the harbor", "Shower room", "Writing desk"],
+      amenities: ["Bay window over the harbor", "Standing desks", "Whiteboard"],
       accessibility: "Second floor, up 22 stairs. There is no elevator.",
       petFriendly: false,
     },
     {
       id: "lantern",
-      name: "Lantern Room",
-      beds: "1 double bed and 1 single daybed",
-      maxGuests: 3,
-      nightlyRate: 12500,
+      name: "Lantern Focus Room",
+      seating: "Seats 3 around a shared table",
+      maxSeats: 3,
+      dailyRate: 12500,
       weekendRate: 15000,
-      amenities: ["Skylight under the eaves", "Shower room", "Reading nook"],
+      amenities: ["Skylight under the eaves", "Quiet zone, no calls", "Shared table for three"],
       accessibility: "Top floor, up two flights of stairs, with low beams.",
       petFriendly: false,
     },
     {
       id: "garden",
-      name: "Garden Room",
-      beds: "1 queen bed",
-      maxGuests: 2,
-      nightlyRate: 13500,
+      name: "Garden Interview Room",
+      seating: "Seats 2, face to face",
+      maxSeats: 2,
+      dailyRate: 13500,
       weekendRate: 16000,
-      amenities: ["Private patio", "Roll-in shower with grab rails", "Own door to the garden"],
+      amenities: ["Private patio", "Accessible toilet nearby", "Own door to the garden"],
       accessibility: "Ground floor, step-free from the side gate.",
       petFriendly: true,
     },
     {
       id: "net-loft",
-      name: "Net Loft Suite",
-      beds: "1 king bed and 1 double sofa bed",
-      maxGuests: 4,
-      nightlyRate: 21000,
+      name: "Net Loft Meeting Room",
+      seating: "Seats 4 around a board table",
+      maxSeats: 4,
+      dailyRate: 21000,
       weekendRate: 25000,
-      amenities: ["Separate sitting room", "Kitchenette", "Bath and shower"],
+      amenities: ["Separate sitting area", "Kitchenette", "Large screen for video calls"],
       accessibility: "First floor, up 14 stairs. There is no elevator.",
       petFriendly: false,
     },
   ];
 
-  /** Extras. Each price is per "guest per night", per "night" or per "stay". */
+  /** Extras. Each price is per "person per day", per "day" or per "booking". */
   static EXTRAS = [
     {
       id: "breakfast",
-      name: "Harbor breakfast",
+      name: "Coffee and pastries",
       price: 1400,
-      per: "guest per night",
+      per: "person per day",
     },
     {
       id: "parking",
       name: "Parking space",
       price: 1000,
-      per: "night",
+      per: "day",
     },
     {
       id: "late-checkout",
-      name: "Late checkout until 1 pm",
+      name: "Late finish until 7 pm",
       price: 2500,
-      per: "stay",
+      per: "booking",
     },
   ];
 
-  /** The cleaning fee, once per stay. */
+  /** The cleaning fee, once per booking. */
   static CLEANING_FEE = 3000;
 
-  /** The Marrow Point tourist tax, per guest per night. */
-  static TOURIST_TAX = 250;
+  /** The Marrow Point workspace levy, per person per day. */
+  static WORKSPACE_LEVY = 250;
 
-  /** Stays that include a Saturday night need at least this many nights. */
-  static SATURDAY_MIN_NIGHTS = 2;
+  /** Bookings that include a Saturday need at least this many days. */
+  static SATURDAY_MIN_DAYS = 2;
 
-  /** The longest stay guests can book online. */
-  static MAX_NIGHTS = 14;
+  /** The longest booking visitors can make online. */
+  static MAX_DAYS = 14;
 
   /**
-   * Cancellation tiers, checked in order. A tier applies when check-in is at
-   * least minDays away. feeShare is the part of the room charge we keep.
+   * Cancellation tiers, checked in order. A tier applies when the first day is at
+   * least minDays away. feeShare is the part of the space charge we keep.
    */
   static CANCELLATION_TIERS = [
     {
       minDays: 7,
       feeShare: 0,
-      rule: "7 or more days before check-in: free",
+      rule: "7 or more days before your booking starts: free",
     },
     {
       minDays: 2,
       feeShare: 0.5,
-      rule: "2 to 6 days before check-in: 50% of the room charge",
+      rule: "2 to 6 days before your booking starts: 50% of the space charge",
     },
     {
       minDays: 0,
       feeShare: 1,
-      rule: "the day before or the day of check-in: the full room charge",
+      rule: "the day before or the day your booking starts: the full space charge",
     },
   ];
 
-  /** Arrival times guests can choose. Check-in is from 3 pm to 9 pm. */
-  static ARRIVAL_TIMES = ["3 pm to 5 pm", "5 pm to 7 pm", "7 pm to 9 pm", "After 9 pm (self check-in)"];
+  /** Arrival times visitors can choose. The workspace opens at 8 am. */
+  static ARRIVAL_TIMES = ["8 am to 10 am", "10 am to 12 pm", "12 pm to 2 pm", "After 2 pm"];
 
   /**
-   * Bookings other guests have made. daysFromToday is the number of days from
-   * today to check-in, so the bookings move with the date.
+   * Bookings other visitors have made. daysFromToday is the number of days from
+   * today to the first day, so the bookings move with the date.
    */
   static EXISTING_BOOKINGS = [
     {
@@ -123,7 +123,7 @@ export class GuesthouseData {
       firstName: "Iris",
       lastName: "Pell",
       daysFromToday: 0,
-      nights: 3,
+      days: 3,
       guests: 2,
     },
     {
@@ -132,7 +132,7 @@ export class GuesthouseData {
       firstName: "Tomas",
       lastName: "Reyes",
       daysFromToday: 1,
-      nights: 4,
+      days: 4,
       guests: 2,
     },
     {
@@ -141,7 +141,7 @@ export class GuesthouseData {
       firstName: "Ada",
       lastName: "Marsh",
       daysFromToday: 2,
-      nights: 2,
+      days: 2,
       guests: 3,
     },
     {
@@ -150,7 +150,7 @@ export class GuesthouseData {
       firstName: "June",
       lastName: "Okoro",
       daysFromToday: 2,
-      nights: 4,
+      days: 4,
       guests: 4,
     },
     {
@@ -159,7 +159,7 @@ export class GuesthouseData {
       firstName: "Leo",
       lastName: "Fenn",
       daysFromToday: 6,
-      nights: 4,
+      days: 4,
       guests: 2,
     },
     {
@@ -168,7 +168,7 @@ export class GuesthouseData {
       firstName: "Mina",
       lastName: "Castell",
       daysFromToday: 9,
-      nights: 7,
+      days: 7,
       guests: 1,
     },
     {
@@ -177,7 +177,7 @@ export class GuesthouseData {
       firstName: "Noel",
       lastName: "Ashby",
       daysFromToday: 11,
-      nights: 3,
+      days: 3,
       guests: 2,
     },
     {
@@ -186,7 +186,7 @@ export class GuesthouseData {
       firstName: "Ruth",
       lastName: "Delacroix",
       daysFromToday: 15,
-      nights: 6,
+      days: 6,
       guests: 3,
     },
     {
@@ -195,7 +195,7 @@ export class GuesthouseData {
       firstName: "Sam",
       lastName: "Whitlow",
       daysFromToday: 19,
-      nights: 2,
+      days: 2,
       guests: 2,
     },
     {
@@ -204,7 +204,7 @@ export class GuesthouseData {
       firstName: "Ola",
       lastName: "Brennan",
       daysFromToday: 27,
-      nights: 10,
+      days: 10,
       guests: 2,
     },
     {
@@ -213,7 +213,7 @@ export class GuesthouseData {
       firstName: "Cora",
       lastName: "Baptiste",
       daysFromToday: 33,
-      nights: 5,
+      days: 5,
       guests: 2,
     },
     {
@@ -222,7 +222,7 @@ export class GuesthouseData {
       firstName: "Bea",
       lastName: "Laurent",
       daysFromToday: 41,
-      nights: 6,
+      days: 6,
       guests: 2,
     },
     {
@@ -231,13 +231,13 @@ export class GuesthouseData {
       firstName: "Hal",
       lastName: "Quint",
       daysFromToday: 48,
-      nights: 3,
+      days: 3,
       guests: 4,
     },
   ];
 
   /**
-   * Find a room or an extra by its id.
+   * Find a space or an extra by its id.
    *
    * :param list: ROOMS or EXTRAS
    * :param id: the id to look for
