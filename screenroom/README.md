@@ -65,9 +65,11 @@ node spec-repo/skills/agentify-website/scripts/serve_site.mjs tidewhistle --port
 ```
 
 Open http://localhost:8081/. The page works without a key (roles, booking form,
-dashboard). For the chat, add your own key in **⚙ AI model settings** — Otari,
-OpenRouter or Gemini. The key stays in your browser and is sent only to the
-provider you pick. See [LLM_SETUP.md](LLM_SETUP.md) for where each key comes
+dashboard) — on the live site the demo, the chat and the trace's peer step run
+on the site demo router (gemini-3.5-flash-lite, shared limited quota) with no
+key at all. Add your own key in **⚙ AI model settings** for unlimited use —
+Otari, OpenRouter or Gemini. The key stays in your browser and is sent only to
+the provider you pick. See [LLM_SETUP.md](LLM_SETUP.md) for where each key comes
 from and which model to use (Gemini: `gemini-3.5-flash-lite`, verified live;
 Otari: Connect with Otari in the panel, default `alibaba/qwen3.8-flash`).
 
@@ -77,7 +79,7 @@ Otari: Connect with Otari in the panel, default `alibaba/qwen3.8-flash`).
 # From this folder:
 node ../spec-repo/skills/agentify-website/scripts/build_network.mjs screenroom.hocon --manifest agent-manifest.json
 node ../spec-repo/skills/agentify-website/scripts/build_network.mjs screenroom.hocon --manifest agent-manifest.json --check
-node --test "tests/*.test.mjs"          # 34 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers; no live LLM calls, no real keys
+node --test "tests/*.test.mjs"          # 158 tests, no live LLM calls, no real keys
 node evals/run-evals.mjs               # 3-persona offline calibration (3/3 OK)
 ```
 

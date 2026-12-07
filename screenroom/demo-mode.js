@@ -1,11 +1,14 @@
-// Demo mode for ScreenRoom — one-click, offline, no API key.
+// Demo mode for ScreenRoom — one-click, no key needed.
 //
 // Renders into #demo-mode when that element exists on the page (it is added
 // separately; when it is absent this module only exports its pure helpers and
 // does nothing). A visitor picks one of the three fictional calibration
 // personas from evals/personas.json and watches that persona's screen run
 // through the real App: startScreen, five submitAnswer calls, then scoring.
-// No key, no network, no localStorage access here — App owns persistence.
+// No key is needed: without one the demo scores through the real LLM
+// interviewer on the site demo router (same-origin /api/llm, shared limited
+// quota); the heuristic + human-calibration path remains only when the
+// router is unavailable. No localStorage access here — App owns persistence.
 //
 // Scoring note (read before changing this): the final summary is scored from
 // the persona's HUMAN draft scores (score_draft in evals/personas.json),
@@ -343,18 +346,22 @@ export function bootDemoMode(mount, app) {
   renderActivityFeed(activityBox, feed);
 
   // Resolve the LLM setup without blocking the persona cards: when a key is
-  // present, later demo runs score through the real interviewer.
+  // present, later demo runs score through the real interviewer on the
+  // visitor's key; without one they run through the site demo router
+  // (same-origin /api/llm, shared limited quota) — still the real LLM
+  // interviewer, not the heuristic path.
   buildInterviewerFromTab()
     .then((built) => {
       llm = built;
       if (built) {
         llmStatus.textContent =
-          `LLM interviewer active: ${built.setup.providerLabel} · ${built.setup.model}. ` +
-          `Each answer is scored against the rubric, and the interviewer may ask one follow-up per question.`;
-        feed.log("note", "LLM interviewer ready", `${built.setup.providerLabel} · ${built.setup.model}`);
+          `LLM interviewer active: ${built.setup.channelLabel} · ${built.setup.model}. ` +
+          `Each answer is scored against the rubric, and the interviewer may ask one follow-up per question.` +
+          (built.setup.channel === "site" ? ` Add your own key for unlimited use.` : "");
+        feed.log("note", "LLM interviewer ready", `${built.setup.channelLabel} · ${built.setup.model}`);
       } else {
         llmStatus.textContent =
-          "No LLM key configured — this demo runs on the heuristic draft scorer and human calibration. " +
+          "No LLM key configured and the site demo router is unavailable — this demo runs on the heuristic draft scorer and human calibration. " +
           "Add a key in ⚙ AI model settings to watch the real LLM interviewer work.";
         feed.log("note", "No LLM key", "Demo runs on the heuristic scorer and human calibration.");
       }
@@ -362,7 +369,7 @@ export function bootDemoMode(mount, app) {
     .catch(() => {
       llm = null;
       llmStatus.textContent =
-        "No LLM key configured — this demo runs on the heuristic draft scorer and human calibration.";
+        "No LLM key configured and the site demo router is unavailable — this demo runs on the heuristic draft scorer and human calibration.";
     });
 
   function setRunning(next) {

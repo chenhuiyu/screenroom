@@ -313,13 +313,73 @@ the same thin Q3 + an evasive follow-up stays 1; no follow-up answer,
 no lift. The stub still cannot prove a real model reads the new Q3 as 3 —
 that is what the parent's live re-check after this push is for.
 
-Automated checks now: `node --test "tests/*.test.mjs"` — **126 tests, 126
-pass** (119 + 3 fair-llm-stub + 4 llm-interviewer). Evals 3/3 on all three paths
+Automated checks now: `node --test "tests/*.test.mjs"` — **158 tests, 158
+pass** (126 + 12 site-router function + 9 site-router chat + 7
+llm-interviewer site channel + 2 LLM routers site default + 2
+no-secrets-in-client). Evals 3/3 on all three paths
 (calibration, full flow, LLM stub).
+
+## Site demo router — no key needed — 2026-12-07
+
+The remaining first-place gap was that a visitor without a key never saw
+the real LLM: the demo fell back to the labelled heuristic scorer and the
+chat refused outright. The site now publishes its own default router, so
+the real interviewer, the chat, and the trace's live peer step all work
+with no key at all.
+
+- `agent-manifest.json`: `llm_router.base_url` is now
+  `https://screenroom-5br.pages.dev/api/llm` with `publisher_funded:
+  true`; `byok_router` stays `https://api.otari.ai/api/v1`. The runtime
+  engine runs publisher-funded on the default router when no key is set
+  (its own `selectTopRouter` + `publisherFunded` seam — `runtime/` is
+  untouched), and a visitor's key is never sent to the site router: with
+  a key the engine upgrades to the byok_router, and the page-level
+  interviewer does the same.
+- `functions/api/llm.js` (Pages Function, POST /api/llm): accepts a
+  Gemini generateContent body (contents + generationConfig), forwards it
+  to gemini-3.5-flash-lite, returns the response. The key lives only in
+  the `GEMINI_DEMO_KEY` environment variable and is sent only to Google
+  as the `x-goog-api-key` header. Limits: 1 request per 2 s per IP, 200
+  per UTC day across all visitors (in-memory counters, per isolate —
+  approximate), bodies over 64 KB refused; upstream errors keep their
+  status with a generic body. No key value exists in the repo: a test
+  asserts no `AIza` string in any served client JS or in the Functions
+  code.
+- `functions/api/llm/chat/completions.js`: the OpenAI-shaped front door
+  the runtime engine needs (it posts `{baseUrl}/chat/completions` as
+  streamed SSE). It translates chat completions ↔ generateContent —
+  including tools ↔ functionDeclarations (schemas sanitised to the
+  fields Gemini accepts) and tool results ↔ functionResponse parts — and
+  streams the answer back as SSE with tool_calls, so the agent loop
+  calls tools exactly as it would against a real OpenAI router. The
+  requested model is accepted but ignored: the router serves exactly
+  one model, gemini-3.5-flash-lite.
+- Page level (`llm-interviewer.js`): with no key the interviewer is
+  built on a site-router client that POSTs generateContent to the
+  same-origin /api/llm endpoint — same prompts, same scoring, no key
+  involved. The demo status and the settings panel now name the
+  channel: "Your key (Gemini)" vs "Site demo router (shared, limited
+  quota)", plus "Add your own key for unlimited use". The tracker's
+  "Score with LLM rubric" button now appears without a key too.
+- Trace step 5 needed no code change: `engineHasKey` already counts
+  `publisherFundedLLM`, so once the manifest declares the router
+  publisher-funded, the step runs through the engine on the site router
+  (its tests already covered the publisher-funded case).
+- `screenroom.hocon` now declares `model_name: gemini-3.5-flash-lite`
+  (was `alibaba/qwen3.8-flash`, the old Otari default) so the engine, the
+  panel's "In use" line, and the site router all name the same model;
+  `screenroom.network.json` rebuilt, `--check` clean.
+- Not verified yet: one live browser run with no key (the parent's
+  re-check after this push) — the Functions are only deployed after
+  this push, and `GEMINI_DEMO_KEY` still has to be set in the
+  Cloudflare dashboard. Until it is set the endpoints answer 503 and
+  the page falls back to the labelled heuristic scorer, exactly as
+  before. Local dev (`serve_site.mjs`) has no Functions, so /api/llm
+  404s there and the page falls back the same way.
 
 ## Automated checks that also run
 
-- `node --test "tests/*.test.mjs"` — 126 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 12 demo-mode + 6 dashboard + 13 network-graph + 16 live-peer + 22 llm-interviewer + 5 activity-feed + 4 trace-live-reads + 9 fair-llm-stub; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
+- `node --test "tests/*.test.mjs"` — 158 tests: 18 agentified + 6 scoring + 4 demo-scoring + 8 LLM routers + 5 demo-flow + 12 demo-mode + 6 dashboard + 13 network-graph + 16 live-peer + 29 llm-interviewer + 5 activity-feed + 4 trace-live-reads + 9 fair-llm-stub + 12 site-router function + 9 site-router chat + 2 no-secrets-in-client; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
 - `node ../spec-repo/skills/agentify-website/scripts/build_network.mjs screenroom.hocon --manifest agent-manifest.json --check`
   — HOCON → network JSON, validation, and the conformance checks (manifest
   match, partner URLs, bridge placement).

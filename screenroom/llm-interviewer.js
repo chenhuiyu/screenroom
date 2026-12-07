@@ -8,6 +8,15 @@
 // configured router as an Authorization header. No key is ever logged or
 // returned here.
 //
+// Two channels, by design: with a key the interviewer calls the provider
+// directly ("byok"); without one it calls the site demo router, the
+// same-origin /api/llm Pages Function (functions/api/llm.js), which serves
+// gemini-3.5-flash-lite on the site's own demo key — no key is involved on
+// the visitor's side at all. A visitor's key is never sent to the site
+// router: when the resolved router is the publisher-funded one, the setup
+// falls back to the manifest's byok_router, the same upgrade the runtime
+// engine does.
+//
 // Two failure rules, by design:
 // - askFollowUp never throws: on any LLM or parse failure it returns
 //   { needed: false, reason: "follow-up skipped (LLM error)", error: true }.
@@ -45,35 +54,194 @@ export function providerLabelForHost(host) {
 }
 
 /**
+ * The site demo router: the same-origin Pages Function (functions/api/llm.js)
+ * that serves gemini-3.5-flash-lite on the site's own demo key, on a shared,
+ * limited quota. Visitors without a key use it; visitors with a key never do
+ * (their key goes only to the provider they picked).
+ */
+export const SITE_ROUTER_ENDPOINT = "/api/llm";
+export const SITE_ROUTER_MODEL = GEMINI_DEFAULT_MODEL;
+export const SITE_ROUTER_LABEL = "Site demo router (shared, limited quota)";
+
+/**
+ * Build a Gemini generateContent body from OpenAI-style chat messages (the
+ * shape this interviewer's client.chat receives). System messages become the
+ * systemInstruction; user and assistant turns become contents (assistant
+ * turns use Gemini's "model" role). The interviewer never sends tools, so
+ * no tool translation is needed here — the chat endpoint in
+ * functions/api/llm/chat/completions.js handles that for the runtime engine.
+ * generationConfig is always sent: low temperature keeps the strict-JSON
+ * scoring answers stable.
+ */
+export function toGenerateContent({ messages }) {
+  const systemTexts = [];
+  const contents = [];
+  for (const message of messages || []) {
+    if (!message || typeof message !== "object") continue;
+    if (message.role === "system") {
+      if (message.content) systemTexts.push(String(message.content));
+      continue;
+    }
+    if (message.role === "assistant") {
+      contents.push({ role: "model", parts: [{ text: String(message.content ?? "") }] });
+      continue;
+    }
+    contents.push({ role: "user", parts: [{ text: String(message.content ?? "") }] });
+  }
+  const body = { contents };
+  if (systemTexts.length) {
+    body.systemInstruction = { parts: [{ text: systemTexts.join("\n\n") }] };
+  }
+  body.generationConfig = { temperature: 0.2, maxOutputTokens: 2048 };
+  return body;
+}
+
+/**
+ * A duck-typed client with chat({model, messages}) that talks to the site
+ * demo router instead of a provider: it POSTs a generateContent body to the
+ * same-origin /api/llm endpoint and returns { content }. No key is involved
+ * at all — there is nothing to send. fetchImpl is injectable for tests; in
+ * the browser it is the global fetch. Throws on any non-OK status, so the
+ * interviewer's existing failure rules apply (askFollowUp reports skipped,
+ * scoreAnswer falls back to the heuristic for that answer only).
+ */
+export function createSiteRouterClient({
+  fetchImpl = typeof fetch === "function" ? fetch : null,
+  endpoint = SITE_ROUTER_ENDPOINT,
+} = {}) {
+  if (typeof fetchImpl !== "function") {
+    throw new Error("createSiteRouterClient needs fetch.");
+  }
+  return {
+    endpoint,
+    channel: "site",
+    async chat({ messages }) {
+      const res = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(toGenerateContent({ messages })),
+      });
+      if (!res.ok) {
+        let detail = "";
+        try {
+          const data = await res.json();
+          detail = typeof data?.error === "string" ? data.error : "";
+        } catch {
+          detail = "";
+        }
+        throw new Error(
+          `Site demo router HTTP ${res.status}${detail ? `: ${detail}` : ""}. Add your own key for unlimited use.`,
+        );
+      }
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      return { content: parts.filter((p) => typeof p?.text === "string").map((p) => p.text).join("") };
+    },
+  };
+}
+
+function sameUrl(left, right) {
+  return String(left || "").replace(/\/+$/, "").toLowerCase() === String(right || "").replace(/\/+$/, "").toLowerCase();
+}
+
+/**
  * Work out whether the LLM is usable from the tab's BYOK setup and the site
  * manifest. Pure and testable: tabSetup is loadTabByokSetup() in the browser
  * (tests pass objects); manifest is agent-manifest.json parsed (tests pass
  * objects, the browser fetches it).
  *
- * :return: { available, baseUrl, model, providerLabel }. available is true
- *   only when the key is non-empty and not the placeholder "demo". baseUrl
- *   prefers the tab's router, then the manifest's llm_router.base_url.
- *   model prefers the tab's model, then gemini-3.5-flash-lite on the Gemini
- *   router, then alibaba/qwen3.8-flash (the Otari default). The key itself
- *   is never returned.
+ * Two channels:
+ * - "byok": the tab has a usable key. The key goes straight to the provider
+ *   the tab picked (never to the site router), exactly as before.
+ * - "site": no usable key, and the site publishes a publisher-funded demo
+ *   router (manifest llm_router.publisher_funded, base_url) — or the
+ *   manifest could not be read at all (the page is served by the site, so
+ *   its router is the fallback there). The interviewer then runs on the
+ *   same-origin site demo router, gemini-3.5-flash-lite, shared limited
+ *   quota. available is true on either channel; it is false only with no
+ *   key and no site router (a manifest that declares no publisher funding).
+ *
+ * :return: { available, channel, channelLabel, baseUrl, model,
+ *   providerLabel }. available is true only when a key is present or the
+ *   site router applies. The key itself is never returned. baseUrl prefers
+ *   the tab's router, then the manifest's llm_router.base_url, then the
+ *   same-origin /api/llm endpoint. model prefers the tab's model, then
+ *   gemini-3.5-flash-lite on the Gemini router or the site router, then
+ *   alibaba/qwen3.8-flash (the Otari default).
  */
 export function resolveLlmSetup({ tabSetup = {}, manifest = null } = {}) {
   const key = String(tabSetup?.key || "").trim();
-  const available = key.length > 0 && key !== "demo";
-  const baseUrl =
-    String(tabSetup?.router || "").trim() || String(manifest?.llm_router?.base_url || "").trim();
+  const hasKey = key.length > 0 && key !== "demo";
+  const declared = manifest?.llm_router || {};
+  const declaredUrl = String(declared.base_url || "").trim();
+  const siteRouterDeclared =
+    declared.publisher_funded === true && declared.mock !== true && !!declaredUrl;
+  const siteRouterUrl = siteRouterDeclared ? declaredUrl : manifest === null ? SITE_ROUTER_ENDPOINT : "";
+  const tabRouter = String(tabSetup?.router || "").trim();
+  const baseUrl = tabRouter || declaredUrl || siteRouterUrl;
   const host = hostOf(baseUrl);
-  const model =
-    String(tabSetup?.model || "").trim() ||
-    (host === GEMINI_ROUTER_HOST ? GEMINI_DEFAULT_MODEL : DEFAULT_MODEL);
-  return { available, baseUrl, model, providerLabel: providerLabelForHost(host) };
+  if (hasKey) {
+    // A visitor's key never goes to the site router: when the resolved
+    // router is the publisher-funded one, fall back to the manifest's
+    // byok_router — the same upgrade the runtime engine does. (A manifest
+    // with no publisher-funded router is unaffected: its base_url stays the
+    // router for the key, as before.)
+    let url = baseUrl;
+    if (siteRouterUrl && sameUrl(url, siteRouterUrl)) {
+      url = String(declared.byok_router || "").trim();
+      if (!url) {
+        return {
+          available: false,
+          channel: "byok",
+          channelLabel: "Your key",
+          baseUrl: "",
+          model: String(tabSetup?.model || "").trim() || DEFAULT_MODEL,
+          providerLabel: "LLM provider",
+        };
+      }
+    }
+    const urlHost = hostOf(url);
+    const model =
+      String(tabSetup?.model || "").trim() ||
+      (urlHost === GEMINI_ROUTER_HOST ? GEMINI_DEFAULT_MODEL : DEFAULT_MODEL);
+    const providerLabel = providerLabelForHost(urlHost);
+    return {
+      available: true,
+      channel: "byok",
+      channelLabel: `Your key (${providerLabel})`,
+      baseUrl: url,
+      model,
+      providerLabel,
+    };
+  }
+  if (!siteRouterUrl) {
+    return {
+      available: false,
+      channel: "site",
+      channelLabel: SITE_ROUTER_LABEL,
+      baseUrl,
+      model: SITE_ROUTER_MODEL,
+      providerLabel: "Site demo router",
+    };
+  }
+  return {
+    available: true,
+    channel: "site",
+    channelLabel: SITE_ROUTER_LABEL,
+    baseUrl: siteRouterUrl,
+    model: SITE_ROUTER_MODEL,
+    providerLabel: "Site demo router",
+  };
 }
 
 /**
- * Build the interviewer from this tab's BYOK setup, in the browser.
- * Returns null when there is no usable key or no router — the caller then
- * keeps the heuristic / human-calibration path. The key is read here and
- * handed straight to LlmClient; it is never stored on the interviewer.
+ * Build the interviewer from this tab's BYOK setup, in the browser. With a
+ * key it is the direct provider client, exactly as before; without one it is
+ * the site demo router client (same-origin /api/llm, no key involved).
+ * Returns null only when there is no usable key and no site router — the
+ * caller then keeps the heuristic / human-calibration path. The key is read
+ * here and handed straight to LlmClient; it is never stored on the
+ * interviewer.
  */
 export async function buildInterviewerFromTab() {
   let tabSetup = {};
@@ -93,6 +261,10 @@ export async function buildInterviewerFromTab() {
   }
   const setup = resolveLlmSetup({ tabSetup, manifest });
   if (!setup.available || !setup.baseUrl) return null;
+  if (setup.channel === "site") {
+    if (typeof fetch !== "function") return null;
+    return createInterviewer({ client: createSiteRouterClient(), setup });
+  }
   const { LlmClient } = await import("./runtime/llm.js");
   const client = new LlmClient({
     baseUrl: setup.baseUrl,
@@ -398,5 +570,16 @@ Reply with strict JSON only, no other text:
     return saved.summary;
   }
 
-  return { setup: { model, baseUrl: setup?.baseUrl || "", providerLabel: setup?.providerLabel || "" }, askFollowUp, scoreAnswer, scoreScreen };
+  return {
+    setup: {
+      model,
+      baseUrl: setup?.baseUrl || "",
+      providerLabel: setup?.providerLabel || "",
+      channel: setup?.channel || "byok",
+      channelLabel: setup?.channelLabel || setup?.providerLabel || "",
+    },
+    askFollowUp,
+    scoreAnswer,
+    scoreScreen,
+  };
 }

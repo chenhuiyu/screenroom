@@ -1,13 +1,54 @@
-# ScreenRoom — LLM setup (Gemini + Otari)
+# ScreenRoom — LLM setup (site demo router + Gemini + Otari)
 
-ScreenRoom runs its agent network entirely in the visitor's browser. The site
-itself pays for no LLM calls: every visitor brings their own key (BYOK), or
-connects Otari. **Keys never go in this repo, in URLs, or in any file.**
-A key you enter in the settings panel is saved in *your browser only*
-(a saved profile in localStorage, plus this tab's sessionStorage) and is sent
-only to the provider you picked, as an `Authorization` header.
+ScreenRoom runs its agent network entirely in the visitor's browser. Most
+visitors need no key at all: the site's own demo router answers on a shared,
+limited quota (see §0). A visitor with a key gets unlimited use on their own
+provider instead (BYOK), or connects Otari. **Keys never go in this repo, in
+URLs, or in any file.** A key you enter in the settings panel is saved in
+*your browser only* (a saved profile in localStorage, plus this tab's
+sessionStorage) and is sent only to the provider you picked, as an
+`Authorization` header. A visitor's key is never sent to the site demo
+router: with a key set, the panel and the engine upgrade to the manifest's
+`byok_router` (Otari) instead.
 
 Open the panel on the live site: **Ask ScreenRoom → ⚙ AI model settings**.
+The panel's "In use" line names the current channel: "Your key (…)" or
+"paid for by this site, no key needed".
+
+## 0. Site demo router (default — no key needed)
+
+- **What it is:** `agent-manifest.json` declares `llm_router.base_url =
+  https://screenroom-5br.pages.dev/api/llm` with `publisher_funded:
+  true`, and `byok_router = https://api.otari.ai/api/v1`. The default
+  model is `gemini-3.5-flash-lite` (also declared in `screenroom.hocon`,
+  so the engine, the panel, and the router all name the same model).
+- **How it works:** `functions/api/llm.js` (Cloudflare Pages Function,
+  POST /api/llm) accepts a Gemini generateContent body (contents +
+  generationConfig), forwards it to gemini-3.5-flash-lite, and returns
+  the response. The assistant chat and the trace's live peer step use
+  the same channel through a second endpoint,
+  `functions/api/llm/chat/completions.js`, which translates OpenAI chat
+  completions ↔ generateContent (including tool calls ↔ function calls,
+  streamed back as SSE) for the runtime engine.
+- **Key management:** the demo key lives ONLY in the `GEMINI_DEMO_KEY`
+  environment variable — Cloudflare dashboard → Pages project
+  `screenroom` → Settings → Environment variables → Production. It is a
+  dedicated Google AI Studio key for this site only (create one at
+  https://aistudio.google.com/apikey). It is sent only to Google as the
+  `x-goog-api-key` header — never in code, logs, URLs, or responses.
+  If it leaks or the quota is abused, revoke it in AI Studio and set a
+  new value in the dashboard: no code change, no redeploy. Never paste
+  the key into chat, a file, or a screenshot.
+- **Limits:** 1 request per 2 seconds per IP, 200 requests per UTC day
+  across all visitors (in-memory counters, per isolate — approximate,
+  not a hard global guarantee). Over the limit: HTTP 429 with a plain
+  message telling the visitor to add their own key. Bodies over 64 KB:
+  413. Upstream errors keep their status code with a generic body.
+  Until `GEMINI_DEMO_KEY` is set, both endpoints answer 503 and the
+  page falls back to the labelled heuristic scorer.
+- **Local dev:** `serve_site.mjs` serves static files only, so /api/llm
+  404s locally and the page falls back to the heuristic scorer. The
+  router only exists on the deployed Pages site.
 
 ## 1. Gemini (BYOK) — verified live 2026-12-05
 
@@ -28,18 +69,18 @@ Open the panel on the live site: **Ask ScreenRoom → ⚙ AI model settings**.
   real model, just overloaded at the time — if you want to try it later, use
   the `models/`-prefixed name. `gemini-2.5-flash-lite` is gone (HTTP 404,
   "no longer available to new users").
-- **No key?** The chat refuses with a clear message — *"An AI provider key
-  is required for generativelanguage.googleapis.com. Open ⚙ AI model
-  settings, paste your key…"* — instead of crashing or calling Google.
+- **No key?** You do not need one: the site demo router (§0) answers on
+  a shared quota, and the panel's "In use" line says so ("paid for by
+  this site, no key needed"). If the router is down or its quota is used
+  up, the chat says so plainly instead of crashing or calling Google.
 
-## 2. Otari (default router) — account live, key verified in Playground
+## 2. Otari (BYOK router) — account live, key verified in Playground
 
-- **What it is:** the default router declared in `agent-manifest.json`
-  (`llm_router.base_url` = `https://api.otari.ai/api/v1`, same as the
-  spec repo's official pizza/guesthouse examples) and the default model in
-  `screenroom.hocon` (`alibaba/qwen3.8-flash`). No key is needed for the
-  site to declare it — a visitor without any key simply gets the
-  key-required prompt.
+- **What it is:** the BYOK router declared in `agent-manifest.json`
+  (`llm_router.byok_router` = `https://api.otari.ai/api/v1`, same as the
+  spec repo's official pizza/guesthouse examples). With a key set, the
+  panel and the engine use Otari instead of the site demo router; without
+  a key the site router applies and Otari is never called.
 - **Where to get access:** account already registered 2026-12-05
   (`chenhuiyu1997@gmail.com`, workspace "Huiyu's workspace", US region).
   The $10 voucher code `cognizant-mozilla-2026` was **already fully
@@ -96,7 +137,11 @@ needed for submission.
 `screenroom/llm-interviewer.js` reads the key/router/model you already set
 in the panel (via the runtime's `loadTabByokSetup()` — the key is passed
 straight to the runtime's `LlmClient` and never stored or logged) and uses
-it for the interview itself, not just the chat:
+it for the interview itself, not just the chat. Without a key it runs on
+the site demo router instead (§0): the same prompts and the same scoring,
+posted as generateContent to the same-origin `/api/llm` endpoint, with no
+key involved. The demo and the settings panel name the channel ("Your key
+(…)" vs "Site demo router (shared, limited quota)").
 
 - **Adaptive follow-ups:** after each answer, the interviewer decides
   whether the answer is too thin to judge and, if so, asks one follow-up
@@ -105,10 +150,10 @@ it for the interview itself, not just the chat:
   published rubric (only the dimensions that question maps to), with an
   exact-word evidence quote from the answer per dimension. Scores are
   labelled "LLM rubric score"; the heuristic stays as the labelled
-  fallback when no key is configured or an LLM call fails.
-- **Where it shows:** the one-click demo (with a key) and the tracker's
-  "Score with LLM rubric" button. A live activity feed shows each LLM
-  call, score and follow-up decision as it happens.
+  fallback when the router is unavailable or an LLM call fails.
+- **Where it shows:** the one-click demo (with a key, or on the site demo
+  router) and the tracker's "Score with LLM rubric" button. A live activity
+  feed shows each LLM call, score and follow-up decision as it happens.
 
 ## 5. Safety checklist (for submission)
 

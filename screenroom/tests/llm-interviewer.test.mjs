@@ -25,6 +25,8 @@ const {
   resolveLlmSetup,
   buildInterviewerFromTab,
   createInterviewer,
+  createSiteRouterClient,
+  toGenerateContent,
 } = await import("../llm-interviewer.js");
 const { runDemoScreen } = await import("../demo-mode.js");
 const { createFairLlmStubClient } = await import("../evals/fair-llm-stub.mjs");
@@ -148,6 +150,114 @@ test("setup: unknown router host is labelled with the host itself", () => {
   assert.equal(setup.model, "alibaba/qwen3.8-flash");
 });
 
+// ---- site demo router channel ----------------------------------------------
+
+const SITE_ROUTER_URL = "https://screenroom-5br.pages.dev/api/llm";
+const SITE_MANIFEST = {
+  llm_router: {
+    base_url: SITE_ROUTER_URL,
+    byok_router: OTARI_ROUTER,
+    publisher_funded: true,
+    mock: false,
+  },
+};
+
+test("setup: publisher-funded manifest + no key -> site channel, gemini-3.5-flash-lite", () => {
+  const setup = resolveLlmSetup({
+    tabSetup: { key: "", router: "", model: "" },
+    manifest: SITE_MANIFEST,
+  });
+  assert.equal(setup.available, true);
+  assert.equal(setup.channel, "site");
+  assert.equal(setup.channelLabel, "Site demo router (shared, limited quota)");
+  assert.equal(setup.baseUrl, SITE_ROUTER_URL);
+  assert.equal(setup.model, "gemini-3.5-flash-lite");
+  assert.equal(setup.providerLabel, "Site demo router");
+  assert.equal("key" in setup, false, "the key must never be returned");
+});
+
+test("setup: manifest unreadable + no key -> site channel on the same-origin endpoint", () => {
+  const setup = resolveLlmSetup({ tabSetup: {}, manifest: null });
+  assert.equal(setup.available, true);
+  assert.equal(setup.channel, "site");
+  assert.equal(setup.baseUrl, "/api/llm");
+  assert.equal(setup.model, "gemini-3.5-flash-lite");
+});
+
+test("setup: key + site-router tab router -> upgraded to the manifest byok_router", () => {
+  const setup = resolveLlmSetup({
+    tabSetup: { key: FAKE_GEMINI_KEY, router: SITE_ROUTER_URL, model: "" },
+    manifest: SITE_MANIFEST,
+  });
+  assert.equal(setup.available, true);
+  assert.equal(setup.channel, "byok");
+  assert.equal(setup.baseUrl, OTARI_ROUTER, "a visitor key must never be sent to the site router");
+  assert.equal(setup.channelLabel, "Your key (Otari)");
+});
+
+test("setup: key + no router + publisher-funded manifest -> byok_router, not the site router", () => {
+  const setup = resolveLlmSetup({
+    tabSetup: { key: FAKE_GEMINI_KEY, router: "", model: "" },
+    manifest: SITE_MANIFEST,
+  });
+  assert.equal(setup.baseUrl, OTARI_ROUTER);
+  assert.equal(setup.channel, "byok");
+});
+
+test("toGenerateContent: system becomes systemInstruction, assistant becomes model", () => {
+  const body = toGenerateContent({
+    messages: [
+      { role: "system", content: "Score strictly." },
+      { role: "user", content: "Question?" },
+      { role: "assistant", content: "Earlier." },
+      { role: "user", content: "Answer." },
+    ],
+  });
+  assert.deepEqual(body.systemInstruction, { parts: [{ text: "Score strictly." }] });
+  assert.deepEqual(
+    body.contents.map((c) => c.role),
+    ["user", "model", "user"],
+  );
+  assert.equal(body.generationConfig.temperature, 0.2);
+  assert.equal("model" in body, false, "the model is fixed server-side, not sent by the client");
+});
+
+test("createSiteRouterClient: posts generateContent to /api/llm, returns the joined text; a 429 throws with the quota hint", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    return {
+      ok: true,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: "scored" }, { text: "!" }] } }] }),
+    };
+  };
+  const client = createSiteRouterClient({ fetchImpl });
+  const result = await client.chat({
+    model: "gemini-3.5-flash-lite",
+    messages: [
+      { role: "system", content: "s" },
+      { role: "user", content: "u" },
+    ],
+  });
+  assert.equal(result.content, "scored!");
+  assert.equal(calls[0].url, "/api/llm");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers["Content-Type"], "application/json");
+  assert.equal(JSON.stringify(calls[0]).includes("AIza"), false, "no key material in the request");
+
+  const failing = createSiteRouterClient({
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      json: async () => ({ error: "The site demo router's daily quota is used up." }),
+    }),
+  });
+  await assert.rejects(
+    () => failing.chat({ model: "gemini-3.5-flash-lite", messages: [{ role: "user", content: "u" }] }),
+    /HTTP 429.*Add your own key/,
+  );
+});
+
 // ---- buildInterviewerFromTab ----------------------------------------------
 
 test("buildInterviewerFromTab: fake tab key + manifest -> interviewer; no key -> null", async () => {
@@ -166,6 +276,51 @@ test("buildInterviewerFromTab: fake tab key + manifest -> interviewer; no key ->
 
     sessionStore.setItem("nsweb-byok-tab-key", "");
     assert.equal(await buildInterviewerFromTab(), null, "no key must give null, not a client");
+  } finally {
+    globalThis.fetch = realFetch;
+    sessionStore.removeItem("nsweb-byok-tab-key");
+    sessionStore.removeItem("nsweb-byok-router");
+    sessionStore.removeItem("nsweb-byok-model");
+  }
+});
+
+test("buildInterviewerFromTab: no key + publisher-funded manifest -> site interviewer that posts to /api/llm", async () => {
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    if (String(url).includes("agent-manifest.json")) {
+      return { ok: true, json: async () => SITE_MANIFEST };
+    }
+    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: "not json" }] } }] }) };
+  };
+  try {
+    sessionStore.setItem("nsweb-byok-tab-key", "");
+    sessionStore.setItem("nsweb-byok-router", "");
+    sessionStore.setItem("nsweb-byok-model", "");
+    const built = await buildInterviewerFromTab();
+    assert.ok(built, "expected a site-router interviewer with no key");
+    assert.equal(built.setup.channel, "site");
+    assert.equal(built.setup.channelLabel, "Site demo router (shared, limited quota)");
+    assert.equal(built.setup.model, "gemini-3.5-flash-lite");
+    assert.equal("key" in built.setup, false, "the key must never be stored on the interviewer");
+    // One call through it: askFollowUp posts generateContent to /api/llm.
+    // The stub returns non-JSON text, so the follow-up is skipped — but the
+    // call itself must have gone to the same-origin site router.
+    const questions = allQuestions();
+    const result = await built.askFollowUp({
+      question: questions[0],
+      answer: "We chose a smaller model.",
+      rubricDims: questions[0].rubric,
+    });
+    assert.equal(result.needed, false);
+    const llmCall = calls.find((c) => String(c.url) === "/api/llm");
+    assert.ok(llmCall, "expected a POST to the same-origin site router");
+    assert.equal(llmCall.init.method, "POST");
+    const body = JSON.parse(llmCall.init.body);
+    assert.ok(Array.isArray(body.contents), "generateContent shape");
+    assert.equal(body.generationConfig.temperature, 0.2);
+    assert.equal(JSON.stringify(llmCall.init).includes("otk_"), false, "no key material in the request");
   } finally {
     globalThis.fetch = realFetch;
     sessionStore.removeItem("nsweb-byok-tab-key");

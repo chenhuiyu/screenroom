@@ -543,7 +543,7 @@ export class App {
     });
     box.append(list);
     if (screen.status === "in_progress" && screen.answers.length >= questions.length) {
-      box.append(App.element("p", "All five answers are in. Without an LLM key you can score this screen with the demo scorer: a simple heuristic that rewards numbers, trade-offs and concrete mechanisms. It is not an LLM judgement and not a real hiring decision.", "muted"));
+      box.append(App.element("p", "All five answers are in. Without an LLM key this screen can be scored with the demo scorer below — a simple heuristic that rewards numbers, trade-offs and concrete mechanisms. It is not an LLM judgement and not a real hiring decision. The LLM rubric button below it scores with the real interviewer, on the site demo router when no key is set.", "muted"));
       const scoreButton = App.element("button", "Score this screen — demo scorer (heuristic)", "btn-primary");
       scoreButton.type = "button";
       scoreButton.addEventListener("click", () => {
@@ -574,7 +574,7 @@ export class App {
           feed.log("llm-call", `Scoring ${screen.candidateName}'s screen with ${llmSetup.model}…`, llmSetup.providerLabel);
           const interviewer = await buildInterviewerFromTab();
           if (!interviewer) {
-            box.append(App.element("p", "Could not start the LLM scorer: no key or router found. Add a key in ⚙ AI model settings and try again.", "muted"));
+            box.append(App.element("p", "Could not start the LLM scorer: the site demo router is unavailable and no key is set. Add a key in ⚙ AI model settings and try again.", "muted"));
             llmButton.disabled = false;
             return;
           }

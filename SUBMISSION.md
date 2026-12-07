@@ -63,13 +63,16 @@ irreversible happens.
 Judges can see the whole flow in 60 seconds without typing: the one-click
 demo plays a full screen for one of three fictional candidates (Maya Rao →
 Strong yes, Jordan Lee → Yes, Sam Patel → No), scoring each answer live and
-ending with the labelled demo verdict. With a key configured in AI model
-settings, the demo runs on the real LLM interviewer instead: it asks adaptive
-follow-up questions grounded in each answer and scores every answer against
-the rubric with evidence quoted from the answer, while a live activity feed
-shows the agent working — tool calls, rubric dimensions being checked, scores
-as they land. Without a key it falls back to the labelled heuristic scorer,
-so the demo always runs. The recruiter dashboard shows every
+ending with the labelled demo verdict. The demo runs on the real LLM
+interviewer by default — no key needed: the site's own demo router serves
+gemini-3.5-flash-lite on a shared, limited quota, so the interviewer asks
+adaptive follow-up questions grounded in each answer and scores every
+answer against the rubric with evidence quoted from the answer, while a
+live activity feed shows the agent working — tool calls, rubric dimensions
+being checked, scores as they land. A visitor with their own key gets
+unlimited use on their provider instead; only when the demo router is
+unavailable does the demo fall back to the labelled heuristic scorer, so
+it always runs. The recruiter dashboard shows every
 scored screen with an overall-score ring and per-dimension gauges, filters by
 verdict, compares candidates side by side, and downloads a candidate's
 summary as a Markdown report. The agent network itself is visible on the
@@ -93,7 +96,8 @@ only and no personal details in the request.
 ### How it conforms to the spec
 
 - Public `agent-manifest.json` listing the `screenroom` network, its front
-  agent, router metadata (Otari default + BYOK) and a closed peer policy.
+  agent, router metadata (site demo router default, publisher-funded, +
+  BYOK via Otari) and a closed peer policy.
 - Resolved, data-only `screenroom.network.json` (Neuro SAN HOCON source in
   `screenroom.hocon`): five agents — coordinator, role guide, screener,
   scorer, scheduler — with JSON-Schema inputs and plain delegation.
@@ -111,9 +115,13 @@ only and no personal details in the request.
 
 ### Tech
 
-Static HTML/CSS/JS, no backend. Neuro SAN HOCON network built with the spec
-repo's `build_network.mjs`. LLM: Otari default (`alibaba/qwen3.8-flash`) with
-BYOK for Gemini/OpenRouter — Gemini BYOK must use model
+Static HTML/CSS/JS, plus two Cloudflare Pages Functions for the site demo
+router (`functions/api/llm.js` for Gemini generateContent, `functions/api/llm/chat/completions.js`
+for the OpenAI-shaped endpoint the runtime engine uses). Neuro SAN HOCON
+network built with the spec repo's `build_network.mjs`. LLM: the site demo
+router by default (gemini-3.5-flash-lite on the site's demo key, shared
+limited quota: 1 request per 2 s per IP, 200 per day), with BYOK for
+Gemini/Otari/OpenRouter — Gemini BYOK must use model
 `gemini-3.5-flash-lite` (the panel preset `models/gemini-3.8-flash` returns
 HTTP 503; `gemini-2.5-flash-lite` 404s). Scoring math calibrated offline:
 three fictional test personas land Strong yes / Yes / No exactly as expected
@@ -140,7 +148,7 @@ a network (travel, scheduling, background checks) can be asked the same way.
 
 - Open Agentic Web MVP spec (Profile 0.3) + Neuro SAN
 - Cognizant `agentify-website` skill runtime (nsDeploy)
-- Otari (default router) — account `chenhuiyu1997@gmail.com`. Problem faced
+- Otari (BYOK router) — account `chenhuiyu1997@gmail.com`. Problem faced
   using Otari: the $10 challenge voucher code `cognizant-mozilla-2026` was
   already fully redeemed by the first 100 registrants, so the account
   received only the $2 welcome credit; and an API key is shown only once at
@@ -165,5 +173,5 @@ a network (travel, scheduling, background checks) can be asked the same way.
 - [ ] Video public on YouTube, < 2:00, Yvette explaining in the browser
 - [ ] ≥ 1 screenshot uploaded
 - [x] Repo public, MIT licence, no keys or personal data in it
-- [x] Otari email + problem sentence added above (Otari is the default router)
+- [x] Otari email + problem sentence added above (Otari is the BYOK router)
 - [ ] Submit by Jan 10, 2027 SGT

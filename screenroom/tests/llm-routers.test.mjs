@@ -17,13 +17,30 @@ const manifest = JSON.parse(readFileSync(join(root, "agent-manifest.json"), "utf
 
 const GEMINI_ROUTER = "https://generativelanguage.googleapis.com/v1beta/openai";
 const OTARI_ROUTER = "https://api.otari.ai/api/v1";
+const SITE_ROUTER = "https://screenroom-5br.pages.dev/api/llm";
 const FAKE_GEMINI_KEY = "AQ.__fake__";
 const FAKE_OTARI_KEY = "otk_FAKE";
 
-test("manifest declares Otari as default router and BYOK router", () => {
-  assert.equal(manifest.llm_router.base_url, OTARI_ROUTER);
+test("manifest declares the site demo router as default (publisher-funded) and Otari as BYOK router", () => {
+  assert.equal(manifest.llm_router.base_url, SITE_ROUTER);
   assert.equal(manifest.llm_router.byok_router, OTARI_ROUTER);
+  assert.equal(manifest.llm_router.publisher_funded, true);
   assert.equal(manifest.llm_router.mock, false);
+});
+
+test("no key and no override uses the site router, publisher-funded, no key needed", () => {
+  const sel = selectTopRouter(manifest, "", "", "");
+  assert.equal(sel.baseUrl, SITE_ROUTER);
+  assert.equal(sel.mock, false);
+  assert.equal(sel.publisherFunded, true);
+  assert.equal(sel.upgradedToByok, false);
+});
+
+test("a key with the site router as override upgrades to the Otari BYOK router — the key never goes to the site router", () => {
+  const sel = selectTopRouter(manifest, SITE_ROUTER, FAKE_GEMINI_KEY, "gemini-3.5-flash-lite");
+  assert.equal(sel.baseUrl, OTARI_ROUTER);
+  assert.equal(sel.publisherFunded, false);
+  assert.equal(sel.upgradedToByok, true);
 });
 
 test("a Gemini key with a Gemini router override stays on Google, never Otari", () => {
