@@ -68,13 +68,22 @@ export async function loadPersonas(load) {
  * The ordered plan for one persona: five {questionId, answer, scoreDraft}
  * pairs, in allQuestions() order, matched by question id (not by position in
  * the persona file). Answers are the persona's transcripts verbatim.
+ * followUpAnswer is the persona's scripted answer to an adaptive follow-up
+ * on that question, when the persona file carries one (field
+ * "follow_up_answer"); a persona without one simply has none, and no
+ * follow-up answer is ever invented for it.
  */
 export function demoPlan(persona) {
   const byId = new Map((persona.answers || []).map((a) => [a.question_id, a]));
   return allQuestions().map((q) => {
     const found = byId.get(q.id);
     if (!found) throw new Error(`Persona ${persona.id} has no answer for ${q.id}.`);
-    return { questionId: q.id, answer: found.transcript, scoreDraft: found.score_draft };
+    return {
+      questionId: q.id,
+      answer: found.transcript,
+      scoreDraft: found.score_draft,
+      followUpAnswer: typeof found.follow_up_answer === "string" && found.follow_up_answer.trim() ? found.follow_up_answer.trim() : null,
+    };
   });
 }
 
@@ -134,8 +143,10 @@ function scoreWithPersonaDrafts(app, screen, plan) {
  *     stops without scoring and returns {ok: false, reason, stopped: true}.
  *   - llm: an interviewer from llm-interviewer.js, or null. When set, each
  *     answer is scored by the LLM and the interviewer may ask one follow-up
- *     (shown as an annotation only — a persona has no follow-up answer, so
- *     none is ever fabricated); the final verdict aggregates the
+ *     (decided before scoring, so a follow-up answer the candidate actually
+ *     gave counts toward that question's score — see scoreAnswer; a persona
+ *     with no follow-up answer for the question is scored on its original
+ *     answer alone and none is ever fabricated); the final verdict aggregates the
  *     per-question LLM scores collected during the run (scoreScreen reuses
  *     them, so it cannot contradict the scores shown per question — a
  *     fresh re-score once dropped Maya Rao's Q3 from 5/5 to 3/5 on the
@@ -177,9 +188,41 @@ export async function runDemoScreen(app, persona, hooks = {}) {
       done: i === plan.length - 1,
     };
     if (llm) {
+      // The follow-up is decided FIRST, so a follow-up answer the candidate
+      // actually gave can count toward this question's score: scoreAnswer
+      // scores the original answer plus the follow-up answer together, and
+      // ignores a follow-up answer that is empty, evasive, or off-topic. A
+      // persona with no follow-up answer for this question is scored on its
+      // original answer alone — nothing is invented for it. askFollowUp
+      // never throws: on LLM error it reports "follow-up skipped (LLM
+      // error)" and scoring proceeds exactly as before.
+      const followUp = await llm.askFollowUp({
+        question: questions[i],
+        answer: plan[i].answer,
+        rubricDims: questions[i].rubric,
+      });
+      step.followUp = followUp.needed ? followUp.followUp : null;
+      step.followUpReason = followUp.reason;
+      onActivity(
+        "note",
+        `Q${i + 1} follow-up: ${followUp.needed ? "asked" : "not needed"}`,
+        followUp.reason || "",
+      );
+      const followUpForScoring =
+        followUp.needed && step.followUp && plan[i].followUpAnswer
+          ? { question: step.followUp, answer: plan[i].followUpAnswer }
+          : null;
+      if (followUpForScoring) {
+        step.followUpAnswer = plan[i].followUpAnswer;
+        onActivity("note", `Q${i + 1} follow-up answered`, "scoring the answer plus the follow-up answer");
+      }
       onActivity("llm-call", `Scoring Q${i + 1} with ${llm.setup.model}…`, "");
       try {
-        step.llmScore = await llm.scoreAnswer({ question: questions[i], answer: plan[i].answer });
+        step.llmScore = await llm.scoreAnswer({
+          question: questions[i],
+          answer: plan[i].answer,
+          followUp: followUpForScoring,
+        });
         perAnswerScores[questions[i].id] = step.llmScore;
         onActivity("llm-call", `Scored Q${i + 1}`, "LLM call done");
         for (const dim of RUBRIC.dimensions) {
@@ -194,18 +237,6 @@ export async function runDemoScreen(app, persona, hooks = {}) {
         step.llmError = err.message;
         onActivity("error", `Q${i + 1} LLM scoring failed — heuristic draft shown`, err.message);
       }
-      const followUp = await llm.askFollowUp({
-        question: questions[i],
-        answer: plan[i].answer,
-        rubricDims: questions[i].rubric,
-      });
-      step.followUp = followUp.needed ? followUp.followUp : null;
-      step.followUpReason = followUp.reason;
-      onActivity(
-        "note",
-        `Q${i + 1} follow-up: ${followUp.needed ? "asked" : "not needed"}`,
-        followUp.reason || "",
-      );
     }
     if (typeof hooks.onStep === "function") await hooks.onStep(step);
   }
@@ -365,7 +396,7 @@ export function bootDemoMode(mount, app) {
       isStopped: () => stopped,
       llm,
       onActivity: (kind, label, detail) => feed.log(kind, label, detail),
-      onStep: async ({ step, question, answer, draftScore, done, llmScore, llmError, followUp }) => {
+      onStep: async ({ step, question, answer, draftScore, done, llmScore, llmError, followUp, followUpAnswer }) => {
         progress.textContent = `Question ${step} of 5`;
         fill.style.width = `${(step / 5) * 100}%`;
         const block = el("div", undefined, "demo-answer");
@@ -395,15 +426,23 @@ export function bootDemoMode(mount, app) {
           }
         }
         if (followUp) {
-          // Annotation only: a persona has no follow-up answer, so none is
-          // ever fabricated. A live candidate answers this here.
+          // Annotation: the interviewer's one follow-up question for this
+          // answer. A persona with no follow-up answer has none fabricated —
+          // the note says a live candidate answers here. When the persona
+          // file does carry a follow-up answer for this question, it is
+          // shown verbatim (it is persona data, counted in the score above).
           block.append(
             el(
               "p",
-              `Interviewer follow-up: ${followUp} (a live candidate answers this here; this persona has no follow-up answer)`,
+              followUpAnswer
+                ? `Interviewer follow-up: ${followUp}`
+                : `Interviewer follow-up: ${followUp} (a live candidate answers this here; this persona has no follow-up answer)`,
               "muted",
             ),
           );
+          if (followUpAnswer) {
+            block.append(el("p", `Follow-up answer: ${followUpAnswer}`, "muted"));
+          }
         }
         if (done) progress.textContent = "Scoring…";
       },

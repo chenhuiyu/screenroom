@@ -120,7 +120,11 @@ three fictional test personas land Strong yes / Yes / No exactly as expected
 (`screenroom/EVALS.md`). The LLM interviewer reuses each answer's
 per-question score for the final verdict instead of silently re-scoring
 (same evidence, same scale); Jordan Lee's answers were rewritten so a fair
-LLM rubric read lands Yes, matching the persona design. Node tests run against the real runtime with a
+LLM rubric read lands Yes, matching the persona design — including a second
+round on Q3 (evals), which now names its golden set, metrics, regression
+set, and ship criteria. When the interviewer asks a follow-up and the
+candidate answers it, that answer counts toward the question's score (an
+empty, evasive, or off-topic follow-up answer adds nothing). Node tests run against the real runtime with a
 scripted model (`node --test tests/*.mjs` in `screenroom/`; count in
 `screenroom/EVALS.md`); `check_partner.mjs` verifies the peer leg both ways
 against the live URLs.

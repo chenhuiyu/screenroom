@@ -260,14 +260,66 @@ re-check with a real key in a real browser is still needed to prove a real
 model reads the rewritten Jordan answers as Yes; the stub proves the pipeline
 and the persona text, not the model.
 
-Automated checks now: `node --test "tests/*.test.mjs"` — **119 tests, 119
-pass** (107 + 4 trace-live-reads from the parallel trace fix + 6
-fair-llm-stub + 2 llm-interviewer reuse). Evals 3/3 on all three paths
+## Q3 second round — the live re-check still said No — 2026-12-07
+
+The live re-check after the Bug 2 fix (real browser, real
+`gemini-3.5-flash-lite`, Jordan SCR-MXDDBRDL-1) came back **2.5/5, No** —
+the no-re-score half of the fix verified (per-question scores = final
+scores, exactly 5 scoring calls), but Q3 still scored 1/5 on both
+dimensions. The rewritten Q3 answer said "run evals on a labelled test
+set" and still named no metric; the model asked the follow-up ("what
+specific metrics or tests are in your labelled test set?") and the
+follow-up answer was never scored — the demo showed the question as an
+annotation only.
+
+Fix, two parts, both minimal:
+
+- `evals/personas.json`: Jordan's Q3 rewritten again, still level 3 — it
+  keeps the "labelled test set vs current model" frame and now names the
+  concrete eval content: a golden set of real support questions with
+  known-good answers, the metrics (task accuracy, grounded-answer rate,
+  latency), a regression set of cases the old model handled well, a
+  hand spot-check sample, and ship criteria (better on accuracy and
+  groundedness, no regression, no slower latency). Still no numbers, no
+  failure-mode analysis. Under the stub it scores 3/3 and needs no
+  follow-up; a regression test pins the wording (golden set, accuracy,
+  latency, regression set, trade-off, no digits).
+- Follow-up answers now count toward the question's score. `scoreAnswer`
+  already accepted a `followUp` argument but the demo asked the follow-up
+  after scoring, so it was never passed one. `runDemoScreen` now decides
+  the follow-up first and, when the persona file carries a scripted
+  follow-up answer for that question (`follow_up_answer`), passes it to
+  `scoreAnswer`; the prompt tells the model to use it only where it
+  genuinely answers the follow-up question with concrete detail and to
+  ignore it where it is empty, evasive, or off-topic. Evidence quotes are
+  now validated against the answer plus the follow-up answer, so a quote
+  from the follow-up survives instead of being dropped. A persona with no
+  follow-up answer is scored on its original answer alone — nothing is
+  invented. `scoreScreen` still reuses the per-question scores (unchanged),
+  still exactly 5 scoring calls per run; the follow-up decision calls are
+  not scoring calls. The tracker "Score with LLM rubric" button scores
+  from the recorded answers only — it never asks a follow-up, so there is
+  no follow-up answer to include there. The stub mirrors the rule:
+  `substantiveFollowUp` (≥ 10 words, not evasive, names a mechanism or a
+  measurement) gates whether the follow-up text joins the scored text.
+
+Numbers after this round — unchanged on all three personas (the rewrite
+only moved Jordan's Q3 from a stub 1 to a stub 3, which the verdict
+already had at 3 via the draft path, and no persona gained or lost a
+follow-up): Maya 5.0 Strong yes / 0 follow-ups, Jordan 3.0 Yes / 0,
+Sam 1.0 No / 5. Regression tests: a thin Q3 + substantive follow-up
+lifts 1 → 3 in the demo (and the follow-up answer is shown on the step);
+the same thin Q3 + an evasive follow-up stays 1; no follow-up answer,
+no lift. The stub still cannot prove a real model reads the new Q3 as 3 —
+that is what the parent's live re-check after this push is for.
+
+Automated checks now: `node --test "tests/*.test.mjs"` — **126 tests, 126
+pass** (119 + 3 fair-llm-stub + 4 llm-interviewer). Evals 3/3 on all three paths
 (calibration, full flow, LLM stub).
 
 ## Automated checks that also run
 
-- `node --test "tests/*.test.mjs"` — 119 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 12 demo-mode + 6 dashboard + 13 network-graph + 16 live-peer + 18 llm-interviewer + 5 activity-feed + 4 trace-live-reads + 6 fair-llm-stub; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
+- `node --test "tests/*.test.mjs"` — 126 tests: 18 agentified + 6 scoring + 4 demo-scoring + 6 LLM routers + 5 demo-flow + 12 demo-mode + 6 dashboard + 13 network-graph + 16 live-peer + 22 llm-interviewer + 5 activity-feed + 4 trace-live-reads + 9 fair-llm-stub; no live LLM calls, no real keys. The demo-flow tests cover the role Q&A, the full screen + summary, the 4.0 / 3.0 thresholds, the booking dialog + refusals, and the peer consent card + wiring. Run after every rebuild.
 - `node ../spec-repo/skills/agentify-website/scripts/build_network.mjs screenroom.hocon --manifest agent-manifest.json --check`
   — HOCON → network JSON, validation, and the conformance checks (manifest
   match, partner URLs, bridge placement).

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { allQuestions, computeSummary } from "../data.js";
-import { fairRubricRead, fairFollowUp, createFairLlmStubClient } from "../evals/fair-llm-stub.mjs";
+import { fairRubricRead, fairFollowUp, substantiveFollowUp, createFairLlmStubClient } from "../evals/fair-llm-stub.mjs";
 
 function makeStorage() {
   const m = new Map();
@@ -135,4 +135,68 @@ test("fair stub via createInterviewer: askFollowUp not needed for new Jordan, ne
     assert.equal(result.needed, true, `${answer.question_id} should need a follow-up`);
     assert.ok(typeof result.followUp === "string" && result.followUp.length > 0);
   }
+});
+
+// ---- Q3 rewrite + follow-up answers count ---------------------------------
+// The live re-check (2026-12-07, real gemini-3.5-flash-lite) still landed
+// Jordan at 2.5/No: Q3 scored 1/5 on both dimensions because the answer
+// said "run evals on a labelled test set" and named no metric. The rewrite
+// below is the fix; these tests pin it, and pin the follow-up rule that a
+// substantive follow-up answer lifts a thin answer while an evasive one
+// does not.
+
+test("fair stub: rewritten Jordan Q3 names the evals concretely -> 3/3, no follow-up", () => {
+  const q3 = byId.get("persona-average").answers.find((a) => a.question_id === "q3_evals");
+  assert.match(q3.transcript, /golden set/, "Q3 must name the golden set");
+  assert.match(q3.transcript, /task accuracy/, "Q3 must name a concrete metric");
+  assert.match(q3.transcript, /latency/, "Q3 must name latency");
+  assert.match(q3.transcript, /regression set/, "Q3 must name the regression set");
+  assert.match(q3.transcript, /trade-off/, "Q3 must name the main trade-off");
+  assert.doesNotMatch(q3.transcript, /\d/, "level 3: still no numbers");
+  assert.deepEqual(fairRubricRead(q3.transcript, ["technical_depth", "problem_solving"]).scores, { technical_depth: 3, problem_solving: 3 });
+  assert.equal(fairFollowUp(q3.transcript, "q3_evals").needed, false, "the rewritten answer names its metrics, so no follow-up is needed");
+});
+
+const THIN_Q3 = "I would test the new model and see if it feels better before shipping.";
+const SUBSTANTIVE_Q3_FOLLOW_UP =
+  "I would check task accuracy and grounded-answer rate on the labelled golden set, plus latency, trading a little coverage for faster answers, and keep a regression set of cases the old model handled well. If offline evals improved but live feedback got worse, I would trust the live feedback, dig into the failing slice, and roll back.";
+const EVASIVE_Q3_FOLLOW_UP = "I don't know, maybe I would just watch user feedback or something.";
+
+test("substantiveFollowUp gate: substantive vs evasive vs empty vs too short", () => {
+  assert.equal(substantiveFollowUp(SUBSTANTIVE_Q3_FOLLOW_UP), true);
+  assert.equal(substantiveFollowUp(EVASIVE_Q3_FOLLOW_UP), false, "evasive is never substantive");
+  assert.equal(substantiveFollowUp(""), false);
+  assert.equal(substantiveFollowUp("I would check accuracy."), false, "too short to carry anything scoreable");
+});
+
+test("fair stub: a substantive follow-up answer lifts a thin Q3; an evasive one does not", async () => {
+  const interviewer = createInterviewer({ client: createFairLlmStubClient(), setup: { model: "fair-rubric-stub" } });
+  const question = qmap.get("q3_evals");
+  const alone = await interviewer.scoreAnswer({ question, answer: THIN_Q3 });
+  assert.deepEqual(alone.scores, { technical_depth: 1, problem_solving: 1 }, "the thin answer alone is a 1");
+  assert.equal(
+    (await interviewer.askFollowUp({ question, answer: THIN_Q3, rubricDims: question.rubric })).needed,
+    true,
+    "the thin answer is too thin to judge, so a follow-up is asked",
+  );
+  const lifted = await interviewer.scoreAnswer({
+    question,
+    answer: THIN_Q3,
+    followUp: { question: "What specific metrics or tests are in your labelled test set?", answer: SUBSTANTIVE_Q3_FOLLOW_UP },
+  });
+  assert.deepEqual(lifted.scores, { technical_depth: 3, problem_solving: 3 }, "the follow-up answer names the metrics, so the score lifts");
+  // Evidence may quote the follow-up answer — it must survive the quote
+  // check in scoreAnswer (quotes are validated against answer + follow-up).
+  for (const [dim, quote] of Object.entries(lifted.evidence)) {
+    assert.ok(quote.length > 0, `${dim} has no evidence quote`);
+    assert.doesNotMatch(lifted.justifications[dim], /Evidence quote dropped/);
+  }
+  const evasive = await interviewer.scoreAnswer({
+    question,
+    answer: THIN_Q3,
+    followUp: { question: "What specific metrics or tests are in your labelled test set?", answer: EVASIVE_Q3_FOLLOW_UP },
+  });
+  assert.deepEqual(evasive.scores, { technical_depth: 1, problem_solving: 1 }, "an evasive follow-up answer adds nothing");
+  const noFollowUp = await interviewer.scoreAnswer({ question, answer: THIN_Q3 });
+  assert.deepEqual(noFollowUp.scores, { technical_depth: 1, problem_solving: 1 }, "no follow-up answer, no lift");
 });

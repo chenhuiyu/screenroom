@@ -75,7 +75,9 @@ scores, then cut to the finished verdict: Strong yes, 4.8.)
 > not a hiring decision. With a key set, this same demo runs on the real LLM
 > interviewer instead: it asks a follow-up when an answer is too thin, and
 > scores every answer against the rubric quoting the candidate's own words —
-> watch the activity feed on the side and you can see it working."
+> watch the activity feed on the side and you can see it working. When the
+> candidate answers a follow-up, that answer counts toward the question's
+> score too."
 
 ### 0:38–0:58 — The recruiter dashboard
 

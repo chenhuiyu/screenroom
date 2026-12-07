@@ -27,6 +27,7 @@ const {
   createInterviewer,
 } = await import("../llm-interviewer.js");
 const { runDemoScreen } = await import("../demo-mode.js");
+const { createFairLlmStubClient } = await import("../evals/fair-llm-stub.mjs");
 
 const OTARI_ROUTER = "https://api.otari.ai/api/v1";
 const GEMINI_ROUTER = "https://generativelanguage.googleapis.com/v1beta/openai";
@@ -286,6 +287,49 @@ test("scoreAnswer: invalid JSON -> throws (caller falls back)", async () => {
   );
 });
 
+test("scoreAnswer: a follow-up answer counts — evidence quoted from it is kept, and the prompt says to ignore empty/evasive/off-topic ones", async () => {
+  const client = stubClient((messages) => {
+    const text = userText(messages);
+    assert.match(text, /Candidate's follow-up answer:/, "the follow-up answer must reach the scoring prompt");
+    assert.match(text, /ignore it where it is empty, evasive, or off-topic/, "the prompt must tell the model when to ignore a follow-up answer");
+    return { content: JSON.stringify({
+      scores: { technical_depth: 3, problem_solving: 3 },
+      evidence: { technical_depth: "check task accuracy on the golden set", problem_solving: "trading a little coverage for faster answers" },
+      justifications: { technical_depth: "The follow-up names the metrics.", problem_solving: "The follow-up names the trade-off." },
+    }) };
+  });
+  const interviewer = createInterviewer({ client, setup: { model: "alibaba/qwen3.8-flash" } });
+  const result = await interviewer.scoreAnswer({
+    question: allQuestions()[2],
+    answer: "I would test the new model and see if it feels better before shipping.",
+    followUp: { question: "What specific metrics are in your test set?", answer: "I would check task accuracy on the golden set, trading a little coverage for faster answers." },
+  });
+  assert.deepEqual(result.scores, { technical_depth: 3, problem_solving: 3 });
+  assert.equal(result.evidence.technical_depth, "check task accuracy on the golden set", "a quote from the follow-up answer must survive the quote check");
+  assert.equal(result.evidence.problem_solving, "trading a little coverage for faster answers");
+  assert.doesNotMatch(result.justifications.technical_depth, /Evidence quote dropped/);
+  assert.doesNotMatch(result.justifications.problem_solving, /Evidence quote dropped/);
+});
+
+test("scoreAnswer: an empty follow-up answer adds no follow-up block", async () => {
+  const seen = [];
+  const client = stubClient((messages) => {
+    seen.push(userText(messages));
+    return { content: JSON.stringify({
+      scores: { technical_depth: 3, communication: 3 },
+      evidence: { technical_depth: "we chose a smaller model", communication: "we chose a smaller model" },
+      justifications: { technical_depth: "Ok.", communication: "Ok." },
+    }) };
+  });
+  const interviewer = createInterviewer({ client, setup: { model: "alibaba/qwen3.8-flash" } });
+  await interviewer.scoreAnswer({
+    question: allQuestions()[0],
+    answer: "We chose a smaller model with retrieval.",
+    followUp: { question: "What did you measure?", answer: "   " },
+  });
+  assert.doesNotMatch(seen[0], /Candidate's follow-up answer:/, "nothing was actually answered, so there is nothing to score");
+});
+
 // ---- scoreScreen -----------------------------------------------------------
 
 test("scoreScreen: aggregates per-dimension means, rounds, saves as llm-rubric", async () => {
@@ -495,4 +539,78 @@ test("demo mode with llm: final verdict reuses per-question scores — a second 
   // Fresh scoreScreen calls are labelled "Scoring <question-id> with …";
   // the per-question pass labels its calls "Scoring Q<n> with …".
   assert.equal(events.filter((e) => e.kind === "llm-call" && /^Scoring q\d/.test(e.label)).length, 0, "no fresh scoring calls in the final pass");
+});
+
+// ---- follow-up answers count toward the per-question score -----------------
+// A thin Q3 plus a substantive follow-up answer must lift Q3 (and only a
+// substantive one may); the follow-up is decided before scoring, the
+// persona's follow-up answer is passed to scoreAnswer, and the final
+// verdict still comes from exactly 5 scoring calls, reused.
+
+const THIN_Q3 = "I would test the new model and see if it feels better before shipping.";
+const SUBSTANTIVE_Q3_FOLLOW_UP =
+  "I would check task accuracy and grounded-answer rate on the labelled golden set, plus latency, trading a little coverage for faster answers, and keep a regression set of cases the old model handled well. If offline evals improved but live feedback got worse, I would trust the live feedback, dig into the failing slice, and roll back.";
+const EVASIVE_Q3_FOLLOW_UP = "I don't know, maybe I would just watch user feedback or something.";
+
+function thinQ3Persona(followUpAnswer) {
+  return {
+    id: "persona-thin-q3",
+    name: "Thin Q3 (fictional)",
+    label: "A test persona with a thin Q3 and a follow-up answer.",
+    expected_recommendation: "Strong yes",
+    answers: [
+      { question_id: "q1_build_0_to_1", transcript: DEMO_PERSONA.answers[0].transcript, score_draft: 3 },
+      { question_id: "q2_retrieval", transcript: DEMO_PERSONA.answers[1].transcript, score_draft: 3 },
+      { question_id: "q3_evals", transcript: THIN_Q3, score_draft: 1, follow_up_answer: followUpAnswer },
+      { question_id: "q4_production", transcript: DEMO_PERSONA.answers[3].transcript, score_draft: 3 },
+      { question_id: "q5_motivation", transcript: DEMO_PERSONA.answers[4].transcript, score_draft: 3 },
+    ],
+  };
+}
+
+function scoringCallCount(client) {
+  return client.calls.filter((c) =>
+    c.messages.some((m) => m.role === "user" && String(m.content).includes("Score this answer against ONLY")),
+  ).length;
+}
+
+test("demo mode with llm: a substantive follow-up answer lifts the thin question (1 -> 3)", async () => {
+  const app = freshApp();
+  const steps = [];
+  const client = createFairLlmStubClient();
+  const llm = createInterviewer({ client, setup: { model: "fair-rubric-stub", baseUrl: "", providerLabel: "fair-rubric-stub" } });
+  const summary = await runDemoScreen(app, thinQ3Persona(SUBSTANTIVE_Q3_FOLLOW_UP), {
+    llm,
+    onStep: (step) => { steps.push(step); },
+  });
+  assert.equal(summary.ok, undefined);
+  assert.equal(steps.length, 5);
+  assert.ok(typeof steps[2].followUp === "string" && steps[2].followUp.length > 0, "the thin Q3 must trigger a follow-up");
+  assert.equal(steps[2].followUpAnswer, SUBSTANTIVE_Q3_FOLLOW_UP, "the persona's follow-up answer is recorded on the step");
+  assert.deepEqual(steps[2].llmScore.scores, { technical_depth: 3, problem_solving: 3 }, "the follow-up answer names the metrics, so Q3 lifts from 1 to 3");
+  for (const step of [steps[0], steps[1], steps[3], steps[4]]) {
+    assert.equal("followUpAnswer" in step, false, "no follow-up answer was given for this question");
+  }
+  assert.equal(scoringCallCount(client), 5, "still exactly 5 scoring calls — the follow-up decision is not a re-score");
+  // Dimension means (rounded): technical (5+5+3)/3 = 4, problem-solving
+  // (5+3+5)/3 = 4, communication (3+2)/2 = 3, motivation 5; overall 4.0.
+  assert.equal(summary.overallScore, 4, "Q3 at 3 keeps the strong persona at Strong yes");
+  assert.equal(summary.recommendation, "Strong yes");
+  assert.equal(summary.scoredBy, "llm-rubric");
+});
+
+test("demo mode with llm: an evasive follow-up answer lifts nothing", async () => {
+  const app = freshApp();
+  const steps = [];
+  const client = createFairLlmStubClient();
+  const llm = createInterviewer({ client, setup: { model: "fair-rubric-stub", baseUrl: "", providerLabel: "fair-rubric-stub" } });
+  const summary = await runDemoScreen(app, thinQ3Persona(EVASIVE_Q3_FOLLOW_UP), {
+    llm,
+    onStep: (step) => { steps.push(step); },
+  });
+  assert.equal(summary.ok, undefined);
+  assert.ok(typeof steps[2].followUp === "string" && steps[2].followUp.length > 0, "the thin Q3 must still trigger a follow-up");
+  assert.equal(steps[2].followUpAnswer, EVASIVE_Q3_FOLLOW_UP, "the evasive answer was passed to scoring");
+  assert.deepEqual(steps[2].llmScore.scores, { technical_depth: 1, problem_solving: 1 }, "an evasive follow-up answer adds nothing — Q3 stays 1");
+  assert.equal(scoringCallCount(client), 5);
 });

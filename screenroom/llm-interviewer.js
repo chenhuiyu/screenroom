@@ -233,10 +233,18 @@ Reply with strict JSON only, no other text:
     const q = typeof question === "string" ? { id: question, text: question, rubric: [] } : question || {};
     const dims = (q.rubric || []).filter((id) => RUBRIC.dimensions.some((d) => d.id === id));
     const answerText = String(answer || "");
+    // A follow-up answer is part of the candidate's response to this
+    // question, so it counts toward the score — but only where it genuinely
+    // answers the follow-up question with concrete detail. An empty,
+    // evasive, or off-topic follow-up answer must not add (or subtract)
+    // anything: the prompt says so, and the quote check below only accepts
+    // evidence from the answer or the follow-up answer actually given.
+    const followUpAnswer = String(followUp?.answer || "").trim();
     const followUpBlock =
-      followUp && (followUp.question || followUp.answer)
-        ? `\nFollow-up asked: ${followUp.question || ""}\nCandidate's follow-up answer:\n"${followUp.answer || ""}"\n`
+      followUpAnswer
+        ? `\nFollow-up asked: ${followUp.question || ""}\nCandidate's follow-up answer:\n"${followUpAnswer}"\nIf a follow-up answer is shown, use it only where it genuinely answers the follow-up question with concrete detail; ignore it where it is empty, evasive, or off-topic, and score the original answer alone.\n`
         : "";
+    const evidenceText = followUpAnswer ? `${answerText}\n${followUpAnswer}` : answerText;
     const content = await callLlm(
       "You are scoring one answer from a structured first-round screen for the Applied AI Engineer role at Meridian Labs. Score only the listed dimensions, against the published rubric levels. Reply with strict JSON only, no other text.",
       `Score this answer against ONLY the rubric dimensions listed below. For each dimension, quote the exact words from the answer that earned the score, and write one plain sentence saying why. Calibration: use 3 for a correct answer that names the standard approach and the main trade-off, even without numbers; use 1 only for vague, incorrect, or evasive answers that name no approach; use 5 when the answer adds numbers, failure modes, or what the candidate would change.
@@ -274,11 +282,11 @@ Reply with strict JSON only, no other text:
         evidence[dimId] = "";
         justifications[dimId] =
           (justification ? `${justification} ` : "") + "(No evidence quote was given for this dimension.)";
-      } else if (!quoteInAnswer(quote, answerText)) {
+      } else if (!quoteInAnswer(quote, evidenceText)) {
         evidence[dimId] = "";
         justifications[dimId] =
           (justification ? `${justification} ` : "") +
-          "(Evidence quote dropped: it does not appear in the answer.)";
+          "(Evidence quote dropped: it does not appear in the answer or the follow-up answer.)";
       } else {
         evidence[dimId] = quote;
         justifications[dimId] = justification;

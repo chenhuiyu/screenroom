@@ -1,8 +1,11 @@
 // fair-llm-stub.mjs — a stub LLM client that simulates a FAIR rubric-faithful
 // read of an answer, for the offline LLM-path evals (run-evals.mjs) and tests.
 //
-// It scores ONLY from the answer text, using the rubric's published level
-// descriptors in data.js — never from the personas' human score_draft values,
+// It scores ONLY from the answer text (plus a substantive follow-up
+// answer when the scoring prompt carries one — an empty, evasive, or
+// off-topic follow-up answer is ignored, mirroring the real prompt's
+// instruction), using the rubric's published level descriptors in data.js
+// — never from the personas' human score_draft values,
 // so it is not circular: if a persona's answers are thinned again, the stub
 // scores drop and the eval fails (verified: the pre-fix Jordan Lee answers
 // land at 2.8/5 "No" under this stub, against expected "Yes").
@@ -206,6 +209,26 @@ function extractAnswer(text) {
   return match ? match[1] : "";
 }
 
+function extractFollowUpAnswer(text) {
+  // Present only when scoreAnswer was given a follow-up answer; the block
+  // ends at the closing quote + newline before the "use it only where…"
+  // instruction and the rubric list.
+  const match = text.match(/Candidate's follow-up answer:\n"([\s\S]*?)"\n/);
+  return match ? match[1] : "";
+}
+
+/**
+ * Whether a follow-up answer carries anything scoreable: at least ten
+ * words, not evasive, and naming at least one concrete mechanism or
+ * measurement. An empty, evasive, or off-topic follow-up answer adds
+ * nothing — the stub scores the original answer alone, mirroring the
+ * instruction the real scoreAnswer prompt carries. Exported for tests.
+ */
+export function substantiveFollowUp(text) {
+  const sig = signals(text);
+  return sig.words >= 10 && !sig.evasive && (sig.mechanisms.length >= 1 || sig.measuresNamed);
+}
+
 function extractQuestionId(text) {
   const qMatch = text.match(/Question: (.*)/);
   const questionText = qMatch ? qMatch[1].trim() : "";
@@ -234,8 +257,13 @@ export function createFairLlmStubClient() {
       }
       if (text.includes("Score this answer against ONLY")) {
         const answer = extractAnswer(text);
+        const followUp = extractFollowUpAnswer(text);
+        // A substantive follow-up answer is part of the candidate's response
+        // to this question, so it is scored together with the original
+        // answer; anything else is ignored and the original answer stands.
+        const scored = substantiveFollowUp(followUp) ? `${answer}\n${followUp}` : answer;
         const dims = [...text.matchAll(/^- (\w+) \(/gm)].map((m) => m[1]);
-        return { content: JSON.stringify(fairRubricRead(answer, dims)) };
+        return { content: JSON.stringify(fairRubricRead(scored, dims)) };
       }
       throw new Error("fair-llm-stub: unexpected prompt");
     },
